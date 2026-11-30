@@ -1,0 +1,754 @@
+import {
+  Component,
+  OnInit,
+  AfterViewInit,
+  OnDestroy,
+  ElementRef,
+  ViewChild,
+  inject,
+  signal,
+} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import * as L from 'leaflet';
+import { io, Socket } from 'socket.io-client';
+import { AdminApiService } from './admin-api.service';
+
+type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'ota';
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  styles: [`
+    .layout { display: grid; grid-template-columns: 235px 1fr; min-height: 100vh; }
+    .sidebar { background: #0f172a; color: #e2e8f0; padding: 20px 14px; display: flex; flex-direction: column; gap: 6px; }
+    .brand { padding: 4px 10px 16px; border-bottom: 1px solid #1e293b; margin-bottom: 10px; }
+    .brand h2 { margin: 0; font-size: 18px; color: #34d399; }
+    .brand small { color: #94a3b8; font-size: 11px; }
+    .nav-btn {
+      text-align: left; background: transparent; color: #cbd5e1; border: none; border-radius: 10px;
+      padding: 11px 12px; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .nav-btn:hover { background: #1e293b; }
+    .nav-btn.active { background: #007554; color: #fff; }
+    .main { display: flex; flex-direction: column; }
+    .topbar {
+      background: #fff; border-bottom: 1px solid #e2e8f0; padding: 12px 22px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    }
+    .sim-bar { display: flex; align-items: center; gap: 6px; background: #f8fafc; padding: 6px 10px; border-radius: 10px; border: 1px solid #e2e8f0; }
+    .content { padding: 20px 22px; flex: 1; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .kpi { background: #fff; border-radius: 12px; padding: 14px 16px; border: 1px solid #e2e8f0; }
+    .kpi .lbl { font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700; }
+    .kpi .val { font-size: 26px; font-weight: 800; color: #0f172a; margin-top: 4px; }
+    .radar-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; }
+    @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } .radar-grid { grid-template-columns: 1fr; } }
+    .card { background: #fff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 16px; margin-bottom: 16px; }
+    #admin-kota-map { height: 420px; width: 100%; border-radius: 10px; }
+    .trip-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
+    .banner-toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; padding: 11px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); z-index: 9999; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: flex; align-items: center; justify-content: center; z-index: 9000; }
+    .modal-box { background: #fff; border-radius: 14px; padding: 20px; width: 440px; max-width: 92vw; }
+  `],
+  template: `
+    <div class="layout">
+      <!-- Sidebar -->
+      <aside class="sidebar">
+        <div class="brand">
+          <h2>KotaBus Ops</h2>
+          <small>Kota, Rajasthan • Monolithic POC</small>
+        </div>
+        <button class="nav-btn" [class.active]="activeTab() === 'radar'" (click)="switchTab('radar')">Live Fleet Radar</button>
+        <button class="nav-btn" [class.active]="activeTab() === 'fleet'" (click)="switchTab('fleet')">Buses & Drivers</button>
+        <button class="nav-btn" [class.active]="activeTab() === 'network'" (click)="switchTab('network')">Routes & Stops</button>
+        <button class="nav-btn" [class.active]="activeTab() === 'alerts'" (click)="switchTab('alerts')">Service Alerts</button>
+        <button class="nav-btn" [class.active]="activeTab() === 'complaints'" (click)="switchTab('complaints')">Complaints ({{ kpis().openComplaints }})</button>
+        <button class="nav-btn" [class.active]="activeTab() === 'ota'" (click)="switchTab('ota')">Live Updates (OTA)</button>
+        <div style="margin-top:auto; padding:12px 10px; font-size:11px; color:#cbd5e1; border-top:1px solid #1e293b;">
+          <div>WS Status: <strong [style.color]="wsConnected() ? '#34d399' : '#f87171'">{{ wsConnected() ? 'Connected' : 'Offline' }}</strong></div>
+          <div style="margin-top:4px;">Map: <strong>{{ mapProvider() === 'google' ? 'Google Maps' : 'Fallback Map' }}</strong></div>
+          <div style="margin-top:4px;">Driver Demo: 9829000101 / 1234</div>
+        </div>
+      </aside>
+
+      <!-- Main Area -->
+      <div class="main">
+        <header class="topbar">
+          <div>
+            <strong style="font-size:16px;">Kota Electric Bus Control Room</strong>
+            <span class="badge b-blue" style="margin-left:8px;">Kota Pilot POC</span>
+          </div>
+
+          <!-- Built-In Simulator Controls -->
+          <div class="sim-bar">
+            <span style="font-size:12px; font-weight:700; color:#475569;">GPS Simulator:</span>
+            <button class="btn btn-sm" [ngClass]="sim().running ? 'btn-amber' : 'btn-green'" (click)="toggleSimulator()">
+              {{ sim().running ? '⏸ Pause' : '▶ Resume' }}
+            </button>
+            <button class="btn btn-sm" [ngClass]="sim().speedMultiplier === 1 ? 'btn-dark' : 'btn-outline'" (click)="setSimSpeed(1)">1x</button>
+            <button class="btn btn-sm" [ngClass]="sim().speedMultiplier === 2 ? 'btn-dark' : 'btn-outline'" (click)="setSimSpeed(2)">2x</button>
+            <button class="btn btn-sm" [ngClass]="sim().speedMultiplier === 5 ? 'btn-dark' : 'btn-outline'" (click)="setSimSpeed(5)">5x</button>
+            <button class="btn btn-sm btn-outline" (click)="resetSimulator()">↺ Reset</button>
+          </div>
+        </header>
+
+        <main class="content">
+          <!-- TAB 1: LIVE FLEET RADAR -->
+          <ng-container *ngIf="activeTab() === 'radar'">
+            <div class="kpi-grid">
+              <div class="kpi"><div class="lbl">Active Live Trips</div><div class="val" style="color:#059669;">{{ activeTrips().length }}</div></div>
+              <div class="kpi"><div class="lbl">Total Kota Buses</div><div class="val">{{ kpis().totalBuses }}</div></div>
+              <div class="kpi"><div class="lbl">Published Routes</div><div class="val">{{ kpis().totalRoutes }}</div></div>
+              <div class="kpi"><div class="lbl">Kota Bus Stops</div><div class="val">{{ kpis().totalStops }}</div></div>
+              <div class="kpi"><div class="lbl">Delayed / Alerts</div><div class="val" style="color:#d97706;">{{ kpis().delayedTripsCount }}</div></div>
+              <div class="kpi"><div class="lbl">Open Complaints</div><div class="val" style="color:#dc2626;">{{ kpis().openComplaints }}</div></div>
+            </div>
+
+            <div class="radar-grid">
+              <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                  <strong>🗺️ Live Kota City Bus Map</strong>
+                  <small style="color:#64748b;">Real-time Socket.IO stream (updates every 2.5s)</small>
+                </div>
+                <div #adminMap id="admin-kota-map"></div>
+              </div>
+
+              <div class="card" style="max-height:495px; overflow-y:auto;">
+                <strong style="display:block; margin-bottom:10px;">🚌 Active Buses ({{ activeTrips().length }})</strong>
+                <div class="trip-item" *ngFor="let t of activeTrips()">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong [style.color]="t.routeColor">Bus {{ t.busNumber }} ({{ t.routeCode }})</strong>
+                    <span class="badge" [ngClass]="t.status === 'BREAKDOWN' ? 'b-red' : (t.freshness === 'MANUAL' ? 'b-amber' : 'b-green')">
+                      {{ t.status === 'BREAKDOWN' ? 'BREAKDOWN' : t.freshness }}
+                    </span>
+                  </div>
+                  <div style="font-size:12px; color:#334155; margin:4px 0;">{{ t.routeNameEn }}</div>
+                  <div style="font-size:11px; color:#64748b;">
+                    {{ t.currentLocationLabel }} • {{ t.speedKmh }} km/h • Crowd: <strong>{{ t.occupancy }}</strong> • Source: {{ t.source }}
+                  </div>
+                  <div style="display:flex; gap:6px; margin-top:8px;">
+                    <button class="btn btn-sm btn-outline" (click)="focusBus(t)">Locate</button>
+                    <button class="btn btn-sm btn-amber" (click)="openOverride(t)">Manual Override</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </ng-container>
+
+          <!-- TAB 2: BUSES & DRIVERS -->
+          <ng-container *ngIf="activeTab() === 'fleet'">
+            <div class="card">
+              <h3 style="margin:0 0 12px;">➕ Register New Kota Electric Bus</h3>
+              <div class="form-grid">
+                <div><label style="font-size:11px;">Bus Number</label><input [(ngModel)]="newBus.busNumber" placeholder="e.g. 112" /></div>
+                <div><label style="font-size:11px;">Reg No</label><input [(ngModel)]="newBus.regNo" placeholder="RJ-20-PA-4199" /></div>
+                <div>
+                  <label style="font-size:11px;">Bus Type</label>
+                  <select [(ngModel)]="newBus.busType">
+                    <option value="Electric AC">Electric AC</option>
+                    <option value="Electric Non-AC">Electric Non-AC</option>
+                    <option value="CNG Mini">CNG Mini</option>
+                  </select>
+                </div>
+                <div><label style="font-size:11px;">Capacity</label><input type="number" [(ngModel)]="newBus.capacity" /></div>
+                <button class="btn btn-green" (click)="addBus()">Add Bus</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3 style="margin:0 0 10px;">🚍 Registered Kota Fleet ({{ buses().length }})</h3>
+              <table>
+                <thead><tr><th>Bus #</th><th>Registration</th><th>Type</th><th>Capacity</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let b of buses()">
+                    <td><strong>Bus {{ b.bus_number }}</strong></td>
+                    <td>{{ b.reg_no }}</td>
+                    <td>{{ b.bus_type }}</td>
+                    <td>{{ b.capacity }}</td>
+                    <td><span class="badge" [ngClass]="b.status === 'ACTIVE' ? 'b-green' : 'b-amber'">{{ b.status }}</span></td>
+                    <td>
+                      <button class="btn btn-sm btn-outline" (click)="toggleBusStatus(b)">
+                        Set {{ b.status === 'ACTIVE' ? 'Maintenance' : 'Active' }}
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card">
+              <h3 style="margin:0 0 10px;">👨‍✈️ Registered Kota Drivers ({{ drivers().length }})</h3>
+              <table>
+                <thead><tr><th>Name</th><th>Phone</th><th>Demo PIN</th><th>Assigned Bus</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let d of drivers()">
+                    <td><strong>{{ d.name }}</strong></td>
+                    <td>{{ d.phone }}</td>
+                    <td><code>{{ d.pin }}</code></td>
+                    <td>{{ d.bus_number ? ('Bus ' + d.bus_number + ' (' + d.reg_no + ')') : 'Unassigned' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ng-container>
+
+          <!-- TAB 3: ROUTES & STOPS -->
+          <ng-container *ngIf="activeTab() === 'network'">
+            <div class="card">
+              <h3 style="margin:0 0 12px;">➕ Add New Kota Bus Stop</h3>
+              <div class="form-grid">
+                <div><label style="font-size:11px;">Stop Name (EN)</label><input [(ngModel)]="newStop.nameEn" placeholder="e.g. Mahaveer Nagar III" /></div>
+                <div><label style="font-size:11px;">Stop Name (HI)</label><input [(ngModel)]="newStop.nameHi" placeholder="महावीर नगर" /></div>
+                <div><label style="font-size:11px;">Area</label><input [(ngModel)]="newStop.area" placeholder="Mahaveer Nagar" /></div>
+                <div><label style="font-size:11px;">Latitude</label><input type="number" step="0.0001" [(ngModel)]="newStop.lat" /></div>
+                <div><label style="font-size:11px;">Longitude</label><input type="number" step="0.0001" [(ngModel)]="newStop.lng" /></div>
+                <button class="btn btn-green" (click)="addStop()">Add Stop</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3 style="margin:0 0 10px;">🛣️ Kota Directional Routes ({{ routes().length }})</h3>
+              <table>
+                <thead><tr><th>Code</th><th>Bus</th><th>Route Name</th><th>Stops Sequence</th><th>Duration / Freq</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let r of routes()">
+                    <td><span class="badge b-blue">{{ r.code }}</span></td>
+                    <td><strong [style.color]="r.color">Bus {{ r.bus_number }}</strong></td>
+                    <td>{{ r.name_en }}</td>
+                    <td style="font-size:12px; color:#475569;">{{ formatStopSeq(r.stops) }}</td>
+                    <td>{{ r.avg_duration_min }}m • Every {{ r.frequency_min }}m</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card">
+              <h3 style="margin:0 0 10px;">🚏 Kota Bus Stops ({{ stops().length }})</h3>
+              <table>
+                <thead><tr><th>Code</th><th>English Name</th><th>Hindi Name</th><th>Area</th><th>Coordinates</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let s of stops()">
+                    <td><code>{{ s.code }}</code></td>
+                    <td><strong>{{ s.name_en }}</strong></td>
+                    <td>{{ s.name_hi }}</td>
+                    <td>{{ s.area }}</td>
+                    <td style="font-size:12px;">{{ s.lat.toFixed(4) }}, {{ s.lng.toFixed(4) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ng-container>
+
+          <!-- TAB 4: SERVICE ALERTS -->
+          <ng-container *ngIf="activeTab() === 'alerts'">
+            <div class="card">
+              <h3 style="margin:0 0 12px;">📢 Broadcast Live Service Alert to Kota Passengers</h3>
+              <div class="form-grid" style="margin-bottom:10px;">
+                <div>
+                  <label style="font-size:11px;">Severity</label>
+                  <select [(ngModel)]="newAlert.severity">
+                    <option value="INFO">INFO</option>
+                    <option value="WARNING">WARNING (Delay / Diversion)</option>
+                    <option value="CRITICAL">CRITICAL (Route Suspended)</option>
+                  </select>
+                </div>
+                <div><label style="font-size:11px;">Title (EN)</label><input [(ngModel)]="newAlert.titleEn" placeholder="e.g. Gumanpura Diversion" /></div>
+                <div><label style="font-size:11px;">Title (HI)</label><input [(ngModel)]="newAlert.titleHi" placeholder="गुमानपुरा मार्ग परिवर्तन" /></div>
+              </div>
+              <div style="margin-bottom:10px;">
+                <label style="font-size:11px;">Message</label>
+                <textarea rows="2" [(ngModel)]="newAlert.messageEn" placeholder="Enter details shown immediately in Passenger App..."></textarea>
+              </div>
+              <button class="btn btn-amber" (click)="publishAlert()">Publish Alert Live</button>
+            </div>
+
+            <div class="card">
+              <h3 style="margin:0 0 10px;">Active & Past Alerts</h3>
+              <table>
+                <thead><tr><th>Severity</th><th>Title</th><th>Message</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let a of alerts()">
+                    <td><span class="badge" [ngClass]="a.severity === 'CRITICAL' ? 'b-red' : 'b-amber'">{{ a.severity }}</span></td>
+                    <td><strong>{{ a.title_en }}</strong></td>
+                    <td>{{ a.message_en }}</td>
+                    <td><span class="badge" [ngClass]="a.is_active ? 'b-green' : 'b-slate'">{{ a.is_active ? 'ACTIVE' : 'INACTIVE' }}</span></td>
+                    <td><button class="btn btn-sm btn-outline" (click)="toggleAlert(a.id)">{{ a.is_active ? 'Deactivate' : 'Activate' }}</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ng-container>
+
+          <!-- TAB 5: COMPLAINTS -->
+          <ng-container *ngIf="activeTab() === 'complaints'">
+            <div class="card">
+              <h3 style="margin:0 0 10px;">🎫 Passenger Feedback & Complaints Queue</h3>
+              <table>
+                <thead><tr><th>Ticket</th><th>Bus</th><th>Category</th><th>Details & GPS Snapshot</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let c of complaints()">
+                    <td><code>{{ c.ticket_no }}</code></td>
+                    <td><strong>Bus {{ c.bus_number || '-' }}</strong></td>
+                    <td><span class="badge b-slate">{{ c.category }}</span></td>
+                    <td>
+                      <div>{{ c.description }}</div>
+                      <small style="color:#64748b;">By {{ c.passenger_name }} <span *ngIf="c.bus_lat">• Bus GPS: {{ c.bus_lat.toFixed(4) }}, {{ c.bus_lng.toFixed(4) }}</span></small>
+                    </td>
+                    <td><span class="badge" [ngClass]="c.status === 'RESOLVED' ? 'b-green' : 'b-red'">{{ c.status }}</span></td>
+                    <td>
+                      <button *ngIf="c.status !== 'RESOLVED'" class="btn btn-sm btn-green" (click)="resolveComplaint(c)">Mark Resolved</button>
+                      <span *ngIf="c.status === 'RESOLVED'" style="font-size:12px; color:#16a34a;">✓ Done</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ng-container>
+          <!-- TAB 6: LIVE HOT UPDATES (OTA) -->
+          <ng-container *ngIf="activeTab() === 'ota'">
+            <div class="card">
+              <h3 style="margin:0 0 6px;">Push Live Hot Update (OTA)</h3>
+              <p style="font-size:12px; color:#64748b; margin:0 0 14px;">
+                Instantly notify all connected Passenger or Driver apps (Web/PWA &amp; Capacitor Native APKs) to apply the latest bundle without Play Store review.
+              </p>
+              <div class="form-grid" style="margin-bottom:10px;">
+                <div>
+                  <label style="font-size:11px;">Target Mobile App</label>
+                  <select [(ngModel)]="newOta.appName">
+                    <option value="passenger">Passenger / Student App (/app/)</option>
+                    <option value="driver">Driver Captain App (/driver/)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size:11px;">New Version (Semver)</label>
+                  <input [(ngModel)]="newOta.version" placeholder="e.g. 1.0.1" />
+                </div>
+                <div>
+                  <label style="font-size:11px;">Update Mode</label>
+                  <select [(ngModel)]="newOta.mandatory">
+                    <option [ngValue]="false">Optional Banner (User Taps Update)</option>
+                    <option [ngValue]="true">Mandatory (Auto-Applies in 3s)</option>
+                  </select>
+                </div>
+              </div>
+              <div style="margin-bottom:12px;">
+                <label style="font-size:11px;">Release Notes</label>
+                <input [(ngModel)]="newOta.releaseNotes" placeholder="e.g. Updated Kota Route 101 stops & faster live ETA" />
+              </div>
+              <button class="btn btn-green" (click)="publishOta()">Push Hot Update Live</button>
+            </div>
+
+            <div class="card">
+              <h3 style="margin:0 0 10px;">OTA Release History ({{ otaReleases().length }})</h3>
+              <table>
+                <thead><tr><th>App</th><th>Version</th><th>Build Hash</th><th>Notes</th><th>Mode</th><th>ZIP Bundle</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let r of otaReleases()">
+                    <td><span class="badge b-blue">{{ r.app_name }}</span></td>
+                    <td><strong>v{{ r.version }}</strong></td>
+                    <td><code>{{ r.build_hash }}</code></td>
+                    <td>{{ r.release_notes }}</td>
+                    <td><span class="badge" [ngClass]="r.mandatory ? 'b-red' : 'b-green'">{{ r.mandatory ? 'MANDATORY' : 'OPTIONAL' }}</span></td>
+                    <td><span class="badge" [ngClass]="r.bundleReady ? 'b-green' : 'b-amber'">{{ r.bundleReady ? 'ZIP Ready' : 'Web Only' }}</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ng-container>
+        </main>
+      </div>
+    </div>
+
+    <!-- Manual Override Modal -->
+    <div class="modal-backdrop" *ngIf="overrideTrip() as ot">
+      <div class="modal-box">
+        <h3 style="margin:0 0 6px;">🛠️ Manual Dispatcher Override — Bus {{ ot.busNumber }}</h3>
+        <p style="font-size:12px; color:#64748b; margin:0 0 14px;">
+          Use when GPS is temporarily unavailable or during operational incidents.
+        </p>
+        <div style="margin-bottom:10px;">
+          <label style="font-size:12px; font-weight:700;">Manually Place Bus At Stop (Optional)</label>
+          <select [(ngModel)]="overrideForm.stopId">
+            <option value="">-- Keep Current Position --</option>
+            <option *ngFor="let s of ot.timeline" [value]="s.stopId">{{ s.sequence }}. {{ s.nameEn }}</option>
+          </select>
+        </div>
+        <div style="margin-bottom:10px;">
+          <label style="font-size:12px; font-weight:700;">Delay Minutes</label>
+          <input type="number" [(ngModel)]="overrideForm.delayMinutes" />
+        </div>
+        <div style="margin-bottom:10px;">
+          <label style="font-size:12px; font-weight:700;">Status</label>
+          <select [(ngModel)]="overrideForm.status">
+            <option value="IN_PROGRESS">IN_PROGRESS</option>
+            <option value="BREAKDOWN">BREAKDOWN</option>
+            <option value="PAUSED">PAUSED</option>
+            <option value="COMPLETED">FORCE END TRIP</option>
+          </select>
+        </div>
+        <div style="margin-bottom:14px;">
+          <label style="font-size:12px; font-weight:700;">Operator Note (leave empty to resume GPS)</label>
+          <input [(ngModel)]="overrideForm.note" placeholder="e.g. Manual update by Kota Control Room" />
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button class="btn btn-outline" (click)="overrideTrip.set(null)">Cancel</button>
+          <button class="btn btn-amber" (click)="applyOverride()">Apply Override</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="banner-toast" *ngIf="toast()">{{ toast() }}</div>
+  `,
+})
+export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
+  @ViewChild('adminMap') mapEl?: ElementRef<HTMLDivElement>;
+  private api = inject(AdminApiService);
+
+  activeTab = signal<TabName>('radar');
+  wsConnected = signal(false);
+  mapProvider = signal<'google' | 'fallback'>('fallback');
+  kpis = signal<any>({ totalBuses: 0, totalRoutes: 0, totalStops: 0, delayedTripsCount: 0, openComplaints: 0 });
+  sim = signal<any>({ running: true, speedMultiplier: 1 });
+  activeTrips = signal<any[]>([]);
+  buses = signal<any[]>([]);
+  drivers = signal<any[]>([]);
+  routes = signal<any[]>([]);
+  stops = signal<any[]>([]);
+  alerts = signal<any[]>([]);
+  complaints = signal<any[]>([]);
+  otaReleases = signal<any[]>([]);
+  toast = signal('');
+
+  overrideTrip = signal<any>(null);
+  overrideForm = { stopId: '', delayMinutes: 0, status: 'IN_PROGRESS', note: '' };
+
+  newBus = { busNumber: '', regNo: '', busType: 'Electric AC', capacity: 45 };
+  newStop = { nameEn: '', nameHi: '', area: 'Kota', lat: 25.162, lng: 75.852 };
+  newAlert = { severity: 'WARNING', titleEn: '', titleHi: '', messageEn: '' };
+  newOta = { appName: 'passenger', version: '1.0.1', releaseNotes: 'Improved Kota live bus ETA & UI polish', mandatory: false };
+
+  private socket?: Socket;
+  private map?: L.Map;
+  private markers = new Map<string, L.Marker>();
+  private gMap?: any;
+  private gMarkers = new Map<string, any>();
+
+  ngOnInit(): void {
+    this.loadDashboard();
+    this.initSocket();
+    this.loadMapConfig();
+  }
+
+  private async loadMapConfig(): Promise<void> {
+    try {
+      const res = await fetch('/api/config').then((r) => r.json());
+      const key = (res?.data?.googleMapsApiKey || '').trim();
+      if (!key) return;
+      if (!(window as any).google?.maps?.Map) {
+        await new Promise<void>((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly`;
+          s.async = true;
+          s.onload = () => resolve();
+          s.onerror = () => reject();
+          document.head.appendChild(s);
+        });
+      }
+      if ((window as any).google?.maps?.Map) {
+        this.mapProvider.set('google');
+        this.map?.remove();
+        this.map = undefined;
+        this.markers.clear();
+        this.initMap();
+      }
+    } catch {}
+  }
+
+  ngAfterViewInit(): void {
+    setTimeout(() => this.initMap(), 120);
+  }
+
+  ngOnDestroy(): void {
+    this.socket?.disconnect();
+    this.map?.remove();
+  }
+
+  private initSocket(): void {
+    this.socket = io({ path: '/socket.io', transports: ['websocket', 'polling'] });
+    this.socket.on('connect', () => {
+      this.wsConnected.set(true);
+      this.socket?.emit('subscribe:admin');
+    });
+    this.socket.on('disconnect', () => this.wsConnected.set(false));
+
+    this.socket.on('radar:bus_update', (bus: any) => {
+      this.activeTrips.update((list) => {
+        const idx = list.findIndex((t) => t.tripId === bus.tripId);
+        if (idx >= 0) {
+          const copy = [...list];
+          copy[idx] = { ...copy[idx], ...bus };
+          return copy;
+        }
+        return [bus, ...list];
+      });
+      this.syncMarkers();
+    });
+
+    this.socket.on('radar:fleet_refresh', () => this.loadDashboard());
+    this.socket.on('admin:complaint_new', (c: any) => {
+      this.showToast(`New Complaint ${c.ticket_no} (Bus ${c.bus_number})`);
+      this.loadDashboard();
+      if (this.activeTab() === 'complaints') this.api.getComplaints().subscribe((d) => this.complaints.set(d));
+    });
+    this.socket.on('admin:incident_alert', (inc: any) => {
+      this.showToast(`⚠ Driver Incident on Bus ${inc.busNumber}: ${inc.incidentType}`);
+      this.loadDashboard();
+    });
+  }
+
+  switchTab(tab: TabName): void {
+    this.activeTab.set(tab);
+    if (tab === 'radar') {
+      this.loadDashboard();
+      setTimeout(() => {
+        this.map?.remove();
+        this.map = undefined;
+        this.markers.clear();
+        this.gMap = undefined;
+        this.gMarkers.clear();
+        this.initMap();
+      }, 80);
+    } else if (tab === 'fleet') {
+      this.api.getBuses().subscribe((d) => this.buses.set(d));
+      this.api.getDrivers().subscribe((d) => this.drivers.set(d));
+    } else if (tab === 'network') {
+      this.api.getRoutes().subscribe((d) => this.routes.set(d));
+      this.api.getStops().subscribe((d) => this.stops.set(d));
+    } else if (tab === 'alerts') {
+      this.api.getAlerts().subscribe((d) => this.alerts.set(d));
+    } else if (tab === 'complaints') {
+      this.api.getComplaints().subscribe((d) => this.complaints.set(d));
+    } else if (tab === 'ota') {
+      this.api.getOtaReleases().subscribe((d) => this.otaReleases.set(d));
+    }
+  }
+
+  loadDashboard(): void {
+    this.api.getDashboard().subscribe((d) => {
+      this.kpis.set(d.kpis);
+      this.sim.set(d.simulator);
+      this.activeTrips.set(d.activeTrips);
+      this.syncMarkers();
+    });
+  }
+
+  private initMap(): void {
+    if (!this.mapEl) return;
+    if (this.mapProvider() === 'google' && (window as any).google?.maps?.Map) {
+      if (this.gMap) return;
+      const gm = (window as any).google.maps;
+      this.gMap = new gm.Map(this.mapEl.nativeElement, {
+        center: { lat: 25.18, lng: 75.86 },
+        zoom: 12,
+      });
+      this.syncMarkers();
+      return;
+    }
+    if (this.map) return;
+    this.map = L.map(this.mapEl.nativeElement, { center: [25.18, 75.86], zoom: 12 });
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { attribution: '© OSM © CARTO' }).addTo(this.map);
+    this.syncMarkers();
+  }
+
+  private syncMarkers(): void {
+    const trips = this.activeTrips();
+    const ids = new Set(trips.map((t) => t.tripId));
+
+    if (this.mapProvider() === 'google' && this.gMap) {
+      const gm = (window as any).google.maps;
+      for (const [id, m] of this.gMarkers.entries()) {
+        if (!ids.has(id)) {
+          m.setMap(null);
+          this.gMarkers.delete(id);
+        }
+      }
+      for (const t of trips) {
+        if (!t.lat || !t.lng) continue;
+        const existing = this.gMarkers.get(t.tripId);
+        if (existing) {
+          existing.setPosition({ lat: t.lat, lng: t.lng });
+        } else {
+          const m = new gm.Marker({
+            position: { lat: t.lat, lng: t.lng },
+            map: this.gMap,
+            title: `Bus ${t.busNumber} (${t.routeCode})`,
+            label: { text: String(t.busNumber), color: '#fff', fontWeight: '700' },
+          });
+          this.gMarkers.set(t.tripId, m);
+        }
+      }
+      return;
+    }
+
+    if (!this.map) return;
+    for (const [id, m] of this.markers.entries()) {
+      if (!ids.has(id)) {
+        m.remove();
+        this.markers.delete(id);
+      }
+    }
+    for (const t of trips) {
+      if (!t.lat || !t.lng) continue;
+      const bg = t.status === 'BREAKDOWN' ? '#dc2626' : '#007554';
+      const existing = this.markers.get(t.tripId);
+      if (existing) {
+        existing.setLatLng([t.lat, t.lng]);
+      } else {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="admin-bus-pin" style="background:${bg}">${t.busNumber}</div>`,
+          iconSize: [36, 36],
+          iconAnchor: [18, 18],
+        });
+        const m = L.marker([t.lat, t.lng], { icon })
+          .bindPopup(`<strong>Bus ${t.busNumber}</strong> (${t.routeCode})<br/>${t.currentLocationLabel}<br/>Speed: ${t.speedKmh} km/h`)
+          .addTo(this.map);
+        this.markers.set(t.tripId, m);
+      }
+    }
+  }
+
+  focusBus(t: any): void {
+    if (this.gMap && t.lat && t.lng) {
+      this.gMap.panTo({ lat: t.lat, lng: t.lng });
+      this.gMap.setZoom(14);
+      return;
+    }
+    if (this.map && t.lat && t.lng) {
+      this.map.setView([t.lat, t.lng], 14);
+      this.markers.get(t.tripId)?.openPopup();
+    }
+  }
+
+  toggleSimulator(): void {
+    this.api.controlSimulator({ running: !this.sim().running }).subscribe((s) => {
+      this.sim.set(s);
+      this.showToast(s.running ? 'Simulator Resumed' : 'Simulator Paused');
+    });
+  }
+
+  setSimSpeed(speed: number): void {
+    this.api.controlSimulator({ speedMultiplier: speed }).subscribe((s) => {
+      this.sim.set(s);
+      this.showToast(`Simulator Speed: ${speed}x`);
+    });
+  }
+
+  resetSimulator(): void {
+    this.api.controlSimulator({ action: 'reset' }).subscribe(() => {
+      this.showToast('Kota Bus Simulator Reset');
+      this.loadDashboard();
+    });
+  }
+
+  openOverride(t: any): void {
+    this.overrideTrip.set(t);
+    this.overrideForm = {
+      stopId: '',
+      delayMinutes: t.delayMinutes || 0,
+      status: t.status || 'IN_PROGRESS',
+      note: t.manualOverrideNote || '',
+    };
+  }
+
+  applyOverride(): void {
+    const ot = this.overrideTrip();
+    if (!ot) return;
+    this.api
+      .overrideTrip(ot.tripId, {
+        stopId: this.overrideForm.stopId || undefined,
+        delayMinutes: Number(this.overrideForm.delayMinutes),
+        status: this.overrideForm.status,
+        note: this.overrideForm.note,
+      })
+      .subscribe(() => {
+        this.overrideTrip.set(null);
+        this.showToast('Manual override applied!');
+        this.loadDashboard();
+      });
+  }
+
+  addBus(): void {
+    if (!this.newBus.busNumber || !this.newBus.regNo) return;
+    this.api.createBus(this.newBus).subscribe({
+      next: () => {
+        this.newBus = { busNumber: '', regNo: '', busType: 'Electric AC', capacity: 45 };
+        this.showToast('Kota bus added!');
+        this.api.getBuses().subscribe((d) => this.buses.set(d));
+      },
+      error: (e) => this.showToast(e.error?.error || 'Failed to add bus'),
+    });
+  }
+
+  toggleBusStatus(b: any): void {
+    const status = b.status === 'ACTIVE' ? 'MAINTENANCE' : 'ACTIVE';
+    this.api.updateBus(b.id, { status }).subscribe(() => {
+      this.api.getBuses().subscribe((d) => this.buses.set(d));
+    });
+  }
+
+  addStop(): void {
+    if (!this.newStop.nameEn) return;
+    this.api.createStop(this.newStop).subscribe(() => {
+      this.newStop = { nameEn: '', nameHi: '', area: 'Kota', lat: 25.162, lng: 75.852 };
+      this.showToast('Kota bus stop added!');
+      this.api.getStops().subscribe((d) => this.stops.set(d));
+    });
+  }
+
+  formatStopSeq(stops: any[]): string {
+    return (stops || []).map((s) => s.name_en).join(' → ');
+  }
+
+  publishAlert(): void {
+    if (!this.newAlert.titleEn || !this.newAlert.messageEn) return;
+    this.api.createAlert(this.newAlert).subscribe(() => {
+      this.newAlert = { severity: 'WARNING', titleEn: '', titleHi: '', messageEn: '' };
+      this.showToast('Service Alert broadcasted live to Kota Passengers!');
+      this.api.getAlerts().subscribe((d) => this.alerts.set(d));
+    });
+  }
+
+  toggleAlert(id: string): void {
+    this.api.toggleAlert(id).subscribe(() => {
+      this.api.getAlerts().subscribe((d) => this.alerts.set(d));
+    });
+  }
+
+  resolveComplaint(c: any): void {
+    this.api.updateComplaint(c.id, 'RESOLVED', 'Resolved by Kota Fleet Control Room.').subscribe(() => {
+      this.showToast(`Ticket ${c.ticket_no} marked Resolved`);
+      this.api.getComplaints().subscribe((d) => this.complaints.set(d));
+      this.loadDashboard();
+    });
+  }
+
+  publishOta(): void {
+    if (!this.newOta.version.trim()) return;
+    this.api.publishOtaRelease(this.newOta).subscribe({
+      next: (r) => {
+        this.showToast(`Hot Update v${r.version} pushed live to ${r.app_name} apps!`);
+        this.api.getOtaReleases().subscribe((d) => this.otaReleases.set(d));
+      },
+      error: (e) => this.showToast(e.error?.error || 'Failed to publish update'),
+    });
+  }
+
+  private showToast(msg: string): void {
+    this.toast.set(msg);
+    setTimeout(() => this.toast.set(''), 3200);
+  }
+}

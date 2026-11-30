@@ -1,0 +1,18 @@
+{
+  "name": "kota-ibus-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight Monolithic Express + Socket.IO + Built-in SQLite Backend for Kota Live Bus Tracker POC",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node --no-warnings src/index.js",
+    "dev": "node --no-warnings --watch src/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "kota-live-bus-tracker-poc": "file:..",
+    "morgan": "^1.10.0",
+    "socket.io": "^4.8.1"
+  }
+}

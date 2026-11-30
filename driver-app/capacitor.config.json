@@ -1,0 +1,9 @@
+{
+  "appId": "in.kotaibus.driver",
+  "appName": "KotaBus Driver",
+  "webDir": "www/browser",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

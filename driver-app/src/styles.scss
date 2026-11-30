@@ -1,0 +1,45 @@
+:root {
+  --ion-color-primary: #10b981;
+  --ion-background-color: #0b1120;
+  --ion-text-color: #f8fafc;
+  --ion-font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+@media (min-width: 540px) {
+  body {
+    background: radial-gradient(circle at top, #1e293b 0%, #020617 100%);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    margin: 0;
+  }
+  ion-app {
+    max-width: 430px;
+    max-height: 900px;
+    height: 94vh !important;
+    margin: auto;
+    border-radius: 34px;
+    overflow: hidden;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 8px #1e293b;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+}
+
+.drv-bus-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #022c22;
+  font-weight: 800;
+  font-size: 12px;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+}

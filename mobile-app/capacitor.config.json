@@ -1,0 +1,9 @@
+{
+  "appId": "in.kotaibus.tracker",
+  "appName": "Kota Live Bus",
+  "webDir": "www/browser",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

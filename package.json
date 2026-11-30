@@ -1,0 +1,24 @@
+{
+  "name": "kota-live-bus-tracker-poc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight Monolithic POC for Kota Live Bus Tracker (Node/Express + SQLite + Separate Ionic Passenger App + Separate Ionic Driver App + Angular Admin)",
+  "scripts": {
+    "install:all": "npm install && npm --prefix backend install && npm --prefix mobile-app install && npm --prefix driver-app install && npm --prefix admin-portal install",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:mobile": "npm --prefix mobile-app start",
+    "dev:driver": "npm --prefix driver-app start",
+    "dev:admin": "npm --prefix admin-portal start",
+    "dev": "concurrently -k -n API,PASSENGER,DRIVER,ADMIN -c cyan,green,yellow,magenta \"npm run dev:backend\" \"npm run dev:mobile\" \"npm run dev:driver\" \"npm run dev:admin\"",
+    "build:mobile": "npm --prefix mobile-app run build:poc",
+    "build:driver": "npm --prefix driver-app run build:poc",
+    "build:admin": "npm --prefix admin-portal run build:poc",
+    "pack:ota": "node scripts/pack-ota.js",
+    "build": "npm run build:mobile && npm run build:driver && npm run build:admin && npm run pack:ota",
+    "start": "npm --prefix backend start",
+    "test:e2e": "node --no-warnings backend/scripts/e2e-smoke.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

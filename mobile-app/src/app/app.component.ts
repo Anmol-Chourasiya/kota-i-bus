@@ -1,0 +1,123 @@
+import { Component, OnInit, effect, inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { IonApp, IonRouterOutlet, IonToast, IonIcon } from '@ionic/angular/standalone';
+import { addIcons } from 'ionicons';
+import { cloudDownloadOutline, closeOutline } from 'ionicons/icons';
+import { SocketService } from './core/socket.service';
+import { LiveUpdateService } from './core/live-update.service';
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [IonApp, IonRouterOutlet, IonToast, IonIcon],
+  styles: [`
+    .ota-banner {
+      position: fixed;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      z-index: 9999;
+      background: #0f172a;
+      color: #ffffff;
+      border-radius: 16px;
+      padding: 12px 14px;
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.35);
+      border: 1px solid #008962;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .ota-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .ota-ico {
+      width: 36px; height: 36px; border-radius: 10px; background: #007554;
+      display: flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0;
+    }
+    .ota-title { font-size: 13px; font-weight: 800; }
+    .ota-notes { font-size: 11px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+    .ota-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .ota-btn {
+      min-height: 36px; padding: 0 12px; border: none; border-radius: 999px;
+      background: #008962; color: #ffffff; font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .ota-close {
+      width: 32px; height: 32px; border: none; border-radius: 50%;
+      background: rgba(255,255,255,0.12); color: #ffffff; display: flex;
+      align-items: center; justify-content: center; cursor: pointer;
+    }
+  `],
+  template: `
+    <ion-app>
+      @if (liveUpdate.availableUpdate(); as upd) {
+        <div class="ota-banner" role="alert" aria-live="assertive">
+          <div class="ota-left">
+            <div class="ota-ico" aria-hidden="true">
+              <ion-icon name="cloud-download-outline"></ion-icon>
+            </div>
+            <div style="min-width:0;">
+              <div class="ota-title">
+                Update v{{ upd.latestVersion }} Ready
+              </div>
+              <div class="ota-notes">{{ upd.releaseNotes }}</div>
+            </div>
+          </div>
+          <div class="ota-actions">
+            <button type="button" class="ota-btn" [disabled]="liveUpdate.applying()" (click)="liveUpdate.applyUpdate()">
+              {{ liveUpdate.applying() ? 'Updating...' : 'Update' }}
+            </button>
+            @if (!upd.mandatory) {
+              <button type="button" class="ota-close" (click)="liveUpdate.dismiss()" aria-label="Dismiss update notification">
+                <ion-icon name="close-outline" aria-hidden="true"></ion-icon>
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      <ion-router-outlet></ion-router-outlet>
+
+      <ion-toast
+        [isOpen]="toastOpen"
+        [message]="toastMessage"
+        [duration]="6500"
+        position="top"
+        color="primary"
+        [buttons]="toastButtons"
+        (didDismiss)="toastOpen = false"
+      ></ion-toast>
+    </ion-app>
+  `,
+})
+export class AppComponent implements OnInit {
+  private socket = inject(SocketService);
+  private router = inject(Router);
+  liveUpdate = inject(LiveUpdateService);
+
+  toastOpen = false;
+  toastMessage = '';
+  toastButtons: any[] = [];
+
+  constructor() {
+    addIcons({ cloudDownloadOutline, closeOutline });
+
+    effect(() => {
+      const alert = this.socket.latestAlertToast();
+      if (alert) {
+        this.toastMessage = alert.message;
+        this.toastButtons = alert.tripId
+          ? [
+              {
+                text: 'Track Now',
+                handler: () => this.router.navigate(['/track', alert.tripId]),
+              },
+            ]
+          : [];
+        this.toastOpen = true;
+      }
+    });
+  }
+
+  ngOnInit(): void {
+    this.liveUpdate.init();
+  }
+}

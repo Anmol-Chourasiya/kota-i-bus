@@ -1,0 +1,15 @@
+node_modules
+backend/node_modules
+mobile-app/node_modules
+driver-app/node_modules
+admin-portal/node_modules
+mobile-app/www
+driver-app/www
+admin-portal/dist
+.angular
+backend/data/*.sqlite*
+backend/ota-bundles/*.zip
+.env
+.git
+docs
+.agents
