@@ -10,7 +10,7 @@ import { LangService } from '../core/lang.service';
     .kb-header {
       position: relative;
       background: #ffffff;
-      padding: 12px 14px 10px;
+      padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 10px;
       display: flex;
       justify-content: space-between;
       align-items: center;

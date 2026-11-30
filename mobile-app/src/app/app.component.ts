@@ -13,7 +13,7 @@ import { LiveUpdateService } from './core/live-update.service';
   styles: [`
     .ota-banner {
       position: fixed;
-      top: 10px;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
       left: 12px;
       right: 12px;
       z-index: 9999;
@@ -22,7 +22,7 @@ import { LiveUpdateService } from './core/live-update.service';
       border-radius: 16px;
       padding: 12px 14px;
       box-shadow: 0 14px 36px rgba(15, 23, 42, 0.35);
-      border: 1px solid #008962;
+      border: 1.5px solid #008962;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -37,12 +37,12 @@ import { LiveUpdateService } from './core/live-update.service';
     .ota-notes { font-size: 11px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
     .ota-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .ota-btn {
-      min-height: 36px; padding: 0 12px; border: none; border-radius: 999px;
-      background: #008962; color: #ffffff; font-size: 12px; font-weight: 800; cursor: pointer;
+      min-height: 44px; padding: 0 14px; border: none; border-radius: 999px;
+      background: #008962; color: #ffffff; font-size: 13px; font-weight: 800; cursor: pointer;
     }
     .ota-close {
-      width: 32px; height: 32px; border: none; border-radius: 50%;
-      background: rgba(255,255,255,0.12); color: #ffffff; display: flex;
+      width: 40px; height: 40px; border: none; border-radius: 50%;
+      background: rgba(255,255,255,0.14); color: #ffffff; display: flex;
       align-items: center; justify-content: center; cursor: pointer;
     }
   `],
@@ -88,7 +88,7 @@ import { LiveUpdateService } from './core/live-update.service';
         [isOpen]="toastOpen"
         [message]="toastMessage"
         [duration]="6500"
-        position="top"
+        position="bottom"
         color="primary"
         [buttons]="toastButtons"
         (didDismiss)="toastOpen = false"

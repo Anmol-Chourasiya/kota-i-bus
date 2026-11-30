@@ -34,7 +34,7 @@ declare global {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule, IonApp, IonContent, IonToast, IonIcon],
   styles: [`
-    .shell { min-height: 100%; background: #0b1120; color: #f8fafc; padding: 16px 16px 32px; }
+    .shell { min-height: 100%; background: #0b1120; color: #f8fafc; padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(32px + env(safe-area-inset-bottom, 0px)); }
     .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     .brand-row { display: flex; align-items: center; gap: 10px; }
     .logo-box {

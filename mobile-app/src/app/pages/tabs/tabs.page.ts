@@ -15,6 +15,11 @@ import { AuthService } from '../../core/auth.service';
   selector: 'app-tabs',
   standalone: true,
   imports: [IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel],
+  styles: [`
+    ion-tab-bar {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  `],
   template: `
     <ion-tabs>
       <ion-tab-bar slot="bottom">
