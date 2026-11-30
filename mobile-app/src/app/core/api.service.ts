@@ -1,7 +1,15 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
-import { HomePayload, KotaStop, LiveTripSnapshot } from './models';
+import {
+  FleetOverview,
+  HomePayload,
+  KotaStop,
+  LiveTripSnapshot,
+  NotificationItem,
+  RouteSummary,
+  RouteTimetable,
+} from './models';
 import { getApiBaseUrl } from './api-config';
 import { AuthService } from './auth.service';
 
@@ -38,15 +46,46 @@ export class ApiService {
       .pipe(map((r) => r.data));
   }
 
+  getFleet(state = ''): Observable<FleetOverview> {
+    const qs = state ? `?state=${encodeURIComponent(state)}` : '';
+    return this.http
+      .get<ApiEnvelope<FleetOverview>>(this.url(`/api/passenger/fleet${qs}`))
+      .pipe(map((r) => r.data));
+  }
+
   getStops(q = ''): Observable<KotaStop[]> {
     return this.http
       .get<ApiEnvelope<KotaStop[]>>(this.url(`/api/passenger/stops?q=${encodeURIComponent(q)}`))
       .pipe(map((r) => r.data));
   }
 
+  getNearbyStops(lat = 25.1536, lng = 75.8475, radius = 4500): Observable<KotaStop[]> {
+    return this.http
+      .get<ApiEnvelope<KotaStop[]>>(this.url(`/api/passenger/stops/nearby?lat=${lat}&lng=${lng}&radius=${radius}`))
+      .pipe(map((r) => r.data));
+  }
+
   getStopBoard(stopId: string): Observable<any> {
     return this.http
       .get<ApiEnvelope<any>>(this.url(`/api/passenger/stops/${stopId}/board`))
+      .pipe(map((r) => r.data));
+  }
+
+  getRoutes(): Observable<RouteSummary[]> {
+    return this.http
+      .get<ApiEnvelope<RouteSummary[]>>(this.url('/api/passenger/routes'))
+      .pipe(map((r) => r.data));
+  }
+
+  getRouteDetail(routeId: string): Observable<{ route: any; activeTrips: LiveTripSnapshot[] }> {
+    return this.http
+      .get<ApiEnvelope<{ route: any; activeTrips: LiveTripSnapshot[] }>>(this.url(`/api/passenger/routes/${routeId}`))
+      .pipe(map((r) => r.data));
+  }
+
+  getRouteTimetable(routeId: string): Observable<RouteTimetable> {
+    return this.http
+      .get<ApiEnvelope<RouteTimetable>>(this.url(`/api/passenger/routes/${routeId}/timetable`))
       .pipe(map((r) => r.data));
   }
 
@@ -102,6 +141,18 @@ export class ApiService {
     return this.http.delete(this.url(`/api/passenger/alerts/arrival/${id}`));
   }
 
+  getNotifications(): Observable<NotificationItem[]> {
+    return this.http
+      .get<ApiEnvelope<NotificationItem[]>>(this.url(`/api/passenger/notifications?clientId=${this.getClientId()}`))
+      .pipe(map((r) => r.data));
+  }
+
+  getComplaints(): Observable<any[]> {
+    return this.http
+      .get<ApiEnvelope<any[]>>(this.url('/api/passenger/complaints'))
+      .pipe(map((r) => r.data));
+  }
+
   submitComplaint(payload: {
     busId?: string;
     busNumber?: string;
@@ -112,6 +163,25 @@ export class ApiService {
   }): Observable<any> {
     return this.http
       .post<ApiEnvelope<any>>(this.url('/api/passenger/complaints'), payload)
+      .pipe(map((r) => r.data));
+  }
+
+  submitJourneyFeedback(payload: {
+    tripId?: string;
+    busNumber?: string;
+    routeId?: string;
+    boardingStopName?: string;
+    destinationStopName?: string;
+    durationMin?: number;
+    rating: number;
+    tags?: string[];
+    comment?: string;
+  }): Observable<any> {
+    return this.http
+      .post<ApiEnvelope<any>>(this.url('/api/passenger/feedback/journey'), {
+        clientId: this.getClientId(),
+        ...payload,
+      })
       .pipe(map((r) => r.data));
   }
 }

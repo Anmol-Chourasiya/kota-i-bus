@@ -6,6 +6,7 @@ const {
   getRouteWithStops,
   buildLiveTripSnapshot,
   getAllActiveTripSnapshots,
+  getFleetOverview,
   updateTripPosition,
   broadcastTripSnapshot,
 } = require('../services/transit.engine');
@@ -23,6 +24,7 @@ function createAdminRouter(io) {
     const openComplaints = queryOne(`SELECT COUNT(*) AS cnt FROM complaints WHERE status IN ('OPEN', 'IN_REVIEW')`)?.cnt || 0;
     const activeAlerts = queryOne(`SELECT COUNT(*) AS cnt FROM service_alerts WHERE is_active = 1`)?.cnt || 0;
     const activeTrips = getAllActiveTripSnapshots();
+    const fleet = getFleetOverview();
 
     res.json({
       success: true,
@@ -39,6 +41,8 @@ function createAdminRouter(io) {
         },
         simulator: simulator.getStatus(),
         activeTrips,
+        fleetBuses: fleet.fleetBuses,
+        fleetCounts: fleet.fleetCounts,
       },
     });
   });
@@ -124,15 +128,28 @@ function createAdminRouter(io) {
   });
 
   router.patch('/buses/:id', (req, res) => {
-    const { status, busType, capacity } = req.body || {};
+    const { status, busType, capacity, fleetStatus, batteryPct, lastLocationLabel } = req.body || {};
     const existing = queryOne('SELECT * FROM buses WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ success: false, error: 'Bus not found' });
-    runSql(`UPDATE buses SET status = ?, bus_type = ?, capacity = ? WHERE id = ?`, [
-      status || existing.status,
-      busType || existing.bus_type,
-      capacity ? Number(capacity) : existing.capacity,
-      req.params.id,
-    ]);
+    const nextFleetStatus = fleetStatus && ['MOVING', 'IDLE', 'CHARGING', 'OFFLINE'].includes(fleetStatus)
+      ? fleetStatus
+      : existing.fleet_status;
+    runSql(
+      `UPDATE buses
+       SET status = ?, bus_type = ?, capacity = ?, fleet_status = ?, battery_pct = ?, last_location_label = ?, last_updated_at = ?
+       WHERE id = ?`,
+      [
+        status || existing.status,
+        busType || existing.bus_type,
+        capacity ? Number(capacity) : existing.capacity,
+        nextFleetStatus,
+        batteryPct !== undefined ? Number(batteryPct) : existing.battery_pct,
+        lastLocationLabel || existing.last_location_label,
+        new Date().toISOString(),
+        req.params.id,
+      ]
+    );
+    io.to('kota:radar').emit('radar:fleet_overview', getFleetOverview());
     res.json({ success: true, data: queryOne('SELECT * FROM buses WHERE id = ?', [req.params.id]) });
   });
 

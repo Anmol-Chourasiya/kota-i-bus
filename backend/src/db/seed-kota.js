@@ -144,12 +144,17 @@ const ROUTE_DEFS = [
 ];
 
 const KOTA_BUSES = [
-  { id: 'bus_101a', bus_number: '101', reg_no: 'RJ-20-PA-4101', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_101_up' },
-  { id: 'bus_101c', bus_number: '101', reg_no: 'RJ-20-PA-4103', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_101_up' },
-  { id: 'bus_101b', bus_number: '101', reg_no: 'RJ-20-PA-4102', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_101_down' },
-  { id: 'bus_105a', bus_number: '105', reg_no: 'RJ-20-PA-4105', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_105_up' },
-  { id: 'bus_108a', bus_number: '108', reg_no: 'RJ-20-PA-4108', bus_type: 'Electric Non-AC', capacity: 40, status: 'ACTIVE', default_route_id: 'rt_108_up' },
-  { id: 'bus_105b', bus_number: '105', reg_no: 'RJ-20-PA-4112', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_105_down' },
+  { id: 'bus_101a', bus_number: '101', reg_no: 'RJ-20-PA-4101', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_101_up', fleet_status: 'MOVING', battery_pct: 86, last_lat: 25.1585, last_lng: 75.8512, last_location_label: 'Indra Vihar', depot_name: 'Nayapura EV Depot' },
+  { id: 'bus_101c', bus_number: '101', reg_no: 'RJ-20-PA-4103', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_101_up', fleet_status: 'MOVING', battery_pct: 91, last_lat: 25.1489, last_lng: 75.8442, last_location_label: 'Talwandi Circle', depot_name: 'Talwandi EV Hub' },
+  { id: 'bus_101b', bus_number: '101', reg_no: 'RJ-20-PA-4102', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_101_down', fleet_status: 'MOVING', battery_pct: 74, last_lat: 25.1868, last_lng: 75.8435, last_location_label: 'Nayapura Bus Stand', depot_name: 'Nayapura EV Depot' },
+  { id: 'bus_105a', bus_number: '105', reg_no: 'RJ-20-PA-4105', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_105_up', fleet_status: 'MOVING', battery_pct: 79, last_lat: 25.2065, last_lng: 75.8295, last_location_label: 'Landmark City (Kunhadi)', depot_name: 'Kunhadi Depot' },
+  { id: 'bus_108a', bus_number: '108', reg_no: 'RJ-20-PA-4108', bus_type: 'Electric Non-AC', capacity: 40, status: 'ACTIVE', default_route_id: 'rt_108_up', fleet_status: 'MOVING', battery_pct: 68, last_lat: 25.1835, last_lng: 75.9155, last_location_label: 'Coral Park (Baran Road)', depot_name: 'Baran Road Depot' },
+  { id: 'bus_105b', bus_number: '105', reg_no: 'RJ-20-PA-4112', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_105_down', fleet_status: 'IDLE', battery_pct: 83, last_lat: 25.1869, last_lng: 75.8441, last_location_label: 'Halted at Nayapura Bus Stand', depot_name: 'Nayapura Terminal' },
+  { id: 'bus_102_idle', bus_number: '102', reg_no: 'RJ-20-PA-4114', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_101_down', fleet_status: 'IDLE', battery_pct: 77, last_lat: 25.2226, last_lng: 75.8798, last_location_label: 'Waiting at Kota Junction Stand', depot_name: 'Station Stand' },
+  { id: 'bus_102_chg', bus_number: '102', reg_no: 'RJ-20-PA-4115', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_101_up', fleet_status: 'CHARGING', battery_pct: 58, last_lat: 25.1882, last_lng: 75.8458, last_location_label: 'Charging at Nayapura EV Depot (Bay 2)', depot_name: 'Nayapura EV Charging Depot' },
+  { id: 'bus_108_chg', bus_number: '108', reg_no: 'RJ-20-PA-4118', bus_type: 'Electric AC', capacity: 45, status: 'ACTIVE', default_route_id: 'rt_108_down', fleet_status: 'CHARGING', battery_pct: 81, last_lat: 25.1682, last_lng: 75.8518, last_location_label: 'Fast Charging at Aerodrome EV Hub (Bay 4)', depot_name: 'Aerodrome EV Hub' },
+  { id: 'bus_104_off', bus_number: '104', reg_no: 'RJ-20-PA-4120', bus_type: 'Electric Non-AC', capacity: 40, status: 'MAINTENANCE', default_route_id: 'rt_105_up', fleet_status: 'OFFLINE', battery_pct: 32, last_lat: 25.1631, last_lng: 75.8569, last_location_label: 'GPS Offline • Vigyan Nagar Depot', depot_name: 'Vigyan Nagar Workshop' },
+  { id: 'bus_109_off', bus_number: '109', reg_no: 'RJ-20-PA-4124', bus_type: 'Electric AC', capacity: 45, status: 'MAINTENANCE', default_route_id: 'rt_108_up', fleet_status: 'OFFLINE', battery_pct: 45, last_lat: 25.1774, last_lng: 75.8492, last_location_label: 'GPS Offline • Gumanpura Yard', depot_name: 'Gumanpura Yard' },
 ];
 
 const KOTA_DRIVERS = [
@@ -159,9 +164,71 @@ const KOTA_DRIVERS = [
   { id: 'drv_04', name: 'Deepak Verma', phone: '9829000108', pin: '1234', assigned_bus_id: 'bus_108a' },
 ];
 
+function ensureFleetTelemetrySeed() {
+  const now = new Date().toISOString();
+  const offlineAgo = new Date(Date.now() - 42 * 60 * 1000).toISOString();
+
+  for (const b of KOTA_BUSES) {
+    const existingBus = queryOne('SELECT id, last_lat FROM buses WHERE id = ?', [b.id]);
+    const ts = b.fleet_status === 'OFFLINE' ? offlineAgo : now;
+    if (!existingBus) {
+      runSql(
+        `INSERT INTO buses (id, bus_number, reg_no, bus_type, capacity, status, default_route_id, fleet_status, battery_pct, last_lat, last_lng, last_location_label, depot_name, last_updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          b.id, b.bus_number, b.reg_no, b.bus_type, b.capacity, b.status, b.default_route_id,
+          b.fleet_status, b.battery_pct, b.last_lat, b.last_lng, b.last_location_label, b.depot_name || '', ts,
+        ]
+      );
+    } else if (existingBus.last_lat === null || existingBus.last_lat === undefined) {
+      runSql(
+        `UPDATE buses
+         SET fleet_status = ?, battery_pct = ?, last_lat = ?, last_lng = ?, last_location_label = ?, depot_name = ?, last_updated_at = ?
+         WHERE id = ?`,
+        [b.fleet_status, b.battery_pct, b.last_lat, b.last_lng, b.last_location_label, b.depot_name || '', ts, b.id]
+      );
+    }
+  }
+
+  // Ensure rich service alerts exist for Notifications screen (Delay + Diversion + Service Announcement)
+  const extraAlerts = [
+    {
+      id: 'alrt_seed_diversion',
+      scope: 'ROUTE',
+      route_id: 'rt_105_up',
+      severity: 'WARNING',
+      title_en: 'Chambal Bridge Roadwork — Minor Diversion',
+      title_hi: 'चंबल ब्रिज मरम्मत — हल्का मार्ग परिवर्तन',
+      message_en: 'Bus 105 (Landmark City → Station) is using the parallel bridge lane. Add 4–6 mins to expected arrival.',
+      message_hi: 'बस 105 समानांतर लेन से चल रही है। आगमन में 4–6 मिनट अतिरिक्त लग सकते हैं।',
+    },
+    {
+      id: 'alrt_seed_schedule',
+      scope: 'CITY',
+      route_id: null,
+      severity: 'INFO',
+      title_en: 'Sunday Morning Timetable Update',
+      title_hi: 'रविवार सुबह समय-सारणी सूचना',
+      message_en: 'Kota electric buses run from 06:00 AM to 10:00 PM with 12–18 min frequency across Talwandi, Kunhadi & Coral Park.',
+      message_hi: 'कोटा ई-बसें सुबह 06:00 से रात 10:00 बजे तक 12–18 मिनट के अंतराल पर संचालित होती हैं।',
+    },
+  ];
+  for (const a of extraAlerts) {
+    const exists = queryOne('SELECT id FROM service_alerts WHERE id = ?', [a.id]);
+    if (!exists) {
+      runSql(
+        `INSERT INTO service_alerts (id, scope, route_id, severity, title_en, title_hi, message_en, message_hi, is_active, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+        [a.id, a.scope, a.route_id, a.severity, a.title_en, a.title_hi, a.message_en, a.message_hi, now]
+      );
+    }
+  }
+}
+
 function seedKotaData() {
   const existing = queryOne('SELECT COUNT(*) AS cnt FROM stops');
   if (existing && existing.cnt > 0) {
+    ensureFleetTelemetrySeed();
     return;
   }
 
@@ -200,13 +267,7 @@ function seedKotaData() {
     });
   }
 
-  for (const b of KOTA_BUSES) {
-    runSql(
-      `INSERT INTO buses (id, bus_number, reg_no, bus_type, capacity, status, default_route_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [b.id, b.bus_number, b.reg_no, b.bus_type, b.capacity, b.status, b.default_route_id]
-    );
-  }
+  ensureFleetTelemetrySeed();
 
   for (const d of KOTA_DRIVERS) {
     runSql(

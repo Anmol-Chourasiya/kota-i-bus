@@ -3,16 +3,18 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { IonContent, IonIcon, IonToast } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { arrowBackOutline, starOutline, busOutline } from 'ionicons/icons';
+import { arrowBackOutline, starOutline, busOutline, calendarOutline, chevronForwardOutline } from 'ionicons/icons';
 import { ApiService } from '../../core/api.service';
 import { LangService } from '../../core/lang.service';
 import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.component';
+import { KotaMapComponent } from '../../shared/kota-map.component';
+import { StateFeedbackComponent } from '../../shared/state-feedback.component';
 
 @Component({
   selector: 'app-stop-board',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, IonContent, IonIcon, IonToast, KotaBrandHeaderComponent],
+  imports: [CommonModule, IonContent, IonIcon, IonToast, KotaBrandHeaderComponent, KotaMapComponent, StateFeedbackComponent],
   styles: [`
     .wrap { padding: 12px 16px 28px; background: var(--kb-canvas); min-height: calc(100% - 62px); }
     .sub-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
@@ -24,7 +26,7 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
       color: #ffffff;
       border-radius: 16px;
       padding: 16px;
-      margin-bottom: 16px;
+      margin-bottom: 12px;
     }
     .sec-h { font-size: 12px; font-weight: 800; color: var(--kb-muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 14px 0 8px; }
     .arr-card {
@@ -51,7 +53,7 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
         <div class="sub-nav">
           <button type="button" class="back-btn pressable" (click)="goBack()" aria-label="Back to home">
             <ion-icon name="arrow-back-outline" style="font-size:22px; color:var(--kb-ink);" aria-hidden="true"></ion-icon>
-            <h1>{{ lang.t('Stop Board', 'स्टॉप बोर्ड') }}</h1>
+            <h1>{{ lang.t('Bus Stop Details', 'बस स्टॉप विवरण') }}</h1>
           </button>
           <button type="button" class="save-btn pressable" (click)="saveStop()" aria-label="Save bus stop to favourites">
             <ion-icon name="star-outline" aria-hidden="true"></ion-icon>
@@ -67,10 +69,18 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
             <div style="font-size:12px; opacity:0.9;">{{ b.stop.area }} • Kota Electric Bus Stop</div>
           </div>
 
-          <h3 class="sec-h">Live Incoming Buses ({{ b.liveArrivals.length }})</h3>
+          <app-kota-map
+            [height]="150"
+            [centerLat]="b.stop.lat"
+            [centerLng]="b.stop.lng"
+            [zoom]="15"
+            [stops]="[{ stopId: b.stop.id, name: b.stop.name_en, lat: b.stop.lat, lng: b.stop.lng, isCurrent: true }]">
+          </app-kota-map>
+
+          <h3 class="sec-h">{{ lang.t('Live Incoming Buses', 'आने वाली लाइव बसें') }} ({{ b.liveArrivals.length }})</h3>
 
           @for (bus of b.liveArrivals; track bus.tripId) {
-            <button type="button" class="arr-card pressable" (click)="track(bus.tripId)">
+            <button type="button" class="arr-card pressable" (click)="openBus(bus.tripId)">
               <div style="min-width:0; padding-right:10px;">
                 <div style="display:flex; align-items:center; gap:7px;">
                   <span class="kb-pill kb-pill-mint">
@@ -86,20 +96,23 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
                 <div style="font-size:19px; font-weight:800; color:var(--kb-amber-text);">
                   {{ bus.etaMinutes === 0 ? 'Now' : bus.etaMinutes + ' min' }}
                 </div>
-                <span style="font-size:11px; font-weight:700; color:var(--kb-brand);">Track</span>
+                <span style="font-size:11px; font-weight:700; color:var(--kb-brand);">{{ lang.t('Details', 'विवरण') }}</span>
               </div>
             </button>
           }
 
           @if (!b.liveArrivals.length) {
-            <div style="font-size:13px; color:var(--kb-muted); margin-bottom:16px;">
-              No live bus approaching right now. Check scheduled routes below.
-            </div>
+            <app-state-feedback
+              type="no-bus"
+              [compact]="true"
+              [primaryLabel]="b.servingRoutes?.length ? lang.t('View Timetable', 'समय-सारणी देखें') : ''"
+              (primaryAction)="b.servingRoutes?.length && openTimetable(b.servingRoutes[0].id)">
+            </app-state-feedback>
           }
 
-          <h3 class="sec-h">All Routes Serving This Stop</h3>
+          <h3 class="sec-h">{{ lang.t('All Routes Serving This Stop', 'इस स्टॉप से गुजरने वाले सभी रूट') }}</h3>
           @for (r of b.servingRoutes; track r.id) {
-            <div class="arr-card" style="cursor:default;">
+            <button type="button" class="arr-card pressable" (click)="openTimetable(r.id)">
               <div>
                 <strong style="color:var(--kb-brand-hover);">Bus {{ r.bus_number }} ({{ r.code }})</strong>
                 <div style="font-size:13px; font-weight:700; color:var(--kb-ink);">{{ r.name_en }}</div>
@@ -107,7 +120,12 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
                   {{ r.first_bus }} – {{ r.last_bus }} • Every {{ r.frequency_min }} min
                 </div>
               </div>
-            </div>
+              <div style="display:inline-flex; align-items:center; gap:4px; color:var(--kb-brand); font-size:12px; font-weight:800; flex-shrink:0;">
+                <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+                <span>{{ lang.t('Schedule', 'समय') }}</span>
+                <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
+              </div>
+            </button>
           }
         }
       </main>
@@ -126,27 +144,33 @@ export class StopBoardPage implements OnInit {
   toast = signal('');
 
   constructor() {
-    addIcons({ arrowBackOutline, starOutline, busOutline });
+    addIcons({ arrowBackOutline, starOutline, busOutline, calendarOutline, chevronForwardOutline });
   }
 
   ngOnInit(): void {
-    const id = this.route.snapshot.paramMap.get('stopId') || '';
-    this.api.getStopBoard(id).subscribe((data) => this.board.set(data));
+    this.route.paramMap.subscribe((params) => {
+      const id = params.get('stopId') || '';
+      if (id) this.api.getStopBoard(id).subscribe((data) => this.board.set(data));
+    });
   }
 
   goBack(): void {
     this.router.navigate(['/tabs/home']);
   }
 
-  track(tripId: string): void {
-    this.router.navigate(['/track', tripId]);
+  openBus(tripId: string): void {
+    this.router.navigate(['/bus', tripId]);
+  }
+
+  openTimetable(routeId: string): void {
+    this.router.navigate(['/timetable', routeId]);
   }
 
   saveStop(): void {
     const stop = this.board()?.stop;
     if (!stop) return;
     this.api.addFavorite('STOP', stop.id, stop.name_en).subscribe(() => {
-      this.toast.set('Stop saved to Favourites.');
+      this.toast.set(this.lang.t('Stop saved to Favourites.', 'स्टॉप पसंदीदा में सेव किया गया।'));
     });
   }
 }

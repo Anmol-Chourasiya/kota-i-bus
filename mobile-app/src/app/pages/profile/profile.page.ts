@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { IonContent, IonIcon, IonToast } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
 import {
@@ -11,10 +12,18 @@ import {
   checkmarkCircleOutline,
   starOutline,
   notificationsOutline,
+  languageOutline,
+  locationOutline,
+  helpCircleOutline,
+  documentTextOutline,
+  chevronForwardOutline,
+  cloudOfflineOutline,
+  refreshOutline,
 } from 'ionicons/icons';
 import { AuthService } from '../../core/auth.service';
 import { LangService } from '../../core/lang.service';
 import { LiveUpdateService } from '../../core/live-update.service';
+import { AppStateService, NotificationPrefs } from '../../core/app-state.service';
 import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.component';
 
 type AuthMode = 'otp' | 'password' | 'signup';
@@ -25,9 +34,17 @@ type AuthMode = 'otp' | 'password' | 'signup';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule, IonContent, IonIcon, IonToast, KotaBrandHeaderComponent],
   styles: [`
-    .wrap { padding: 14px 16px 32px; background: var(--kb-canvas); min-height: calc(100% - 62px); }
+    .wrap { padding: 14px 16px 34px; background: var(--kb-canvas); min-height: calc(100% - 62px); }
     h1 { margin: 2px 0 4px; font-size: 19px; font-weight: 800; color: var(--kb-ink); }
     .sub { font-size: 12px; color: var(--kb-muted); margin-bottom: 14px; }
+    .sec-h {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--kb-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 16px 2px 8px;
+    }
     .mode-tabs {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -35,7 +52,7 @@ type AuthMode = 'otp' | 'password' | 'signup';
       background: #e7f0ec;
       padding: 4px;
       border-radius: 14px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .mode-btn {
       min-height: 40px;
@@ -52,10 +69,63 @@ type AuthMode = 'otp' | 'password' | 'signup';
       background: var(--kb-surface);
       border: 1px solid var(--kb-border);
       border-radius: 16px;
-      padding: 16px;
+      padding: 15px;
       box-shadow: var(--kb-shadow-sm);
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
+    .menu-card {
+      background: var(--kb-surface);
+      border: 1px solid var(--kb-border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: var(--kb-shadow-sm);
+      margin-bottom: 12px;
+    }
+    .menu-row {
+      width: 100%;
+      min-height: 54px;
+      padding: 12px 14px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid #edf3f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .menu-row:last-child { border-bottom: none; }
+    .mr-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .mr-ico {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--kb-mint);
+      color: var(--kb-brand);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .mr-title { font-size: 14px; font-weight: 800; color: var(--kb-ink); }
+    .mr-sub { font-size: 11.5px; color: var(--kb-muted); margin-top: 1px; }
+
+    .toggle-pill {
+      min-width: 52px;
+      min-height: 30px;
+      border-radius: 999px;
+      border: none;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      padding: 4px 10px;
+      flex-shrink: 0;
+    }
+    .toggle-pill.on { background: var(--kb-brand); color: #ffffff; }
+    .toggle-pill.off { background: #e2e8f0; color: #475569; }
+
     label { display: block; font-size: 11px; font-weight: 700; color: var(--kb-muted); text-transform: uppercase; margin-bottom: 5px; }
     input {
       width: 100%;
@@ -105,12 +175,7 @@ type AuthMode = 'otp' | 'password' | 'signup';
       font-weight: 600;
       margin-bottom: 12px;
     }
-    .err-box {
-      color: var(--kb-danger);
-      font-size: 12px;
-      font-weight: 700;
-      margin: 0 0 10px;
-    }
+    .err-box { color: var(--kb-danger); font-size: 12px; font-weight: 700; margin: 0 0 10px; }
     .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
     .stat-box { background: #f4f8f6; border: 1px solid var(--kb-border); border-radius: 12px; padding: 12px; text-align: center; }
     .stat-val { font-size: 20px; font-weight: 800; color: var(--kb-brand-hover); }
@@ -122,7 +187,6 @@ type AuthMode = 'otp' | 'password' | 'signup';
 
       <main class="wrap">
         @if (auth.user(); as u) {
-          <!-- Logged-In Kota Student Profile -->
           <div class="card">
             <div style="display:flex; align-items:center; gap:12px;">
               <div style="width:52px; height:52px; border-radius:50%; background:var(--kb-mint); color:var(--kb-brand); display:flex; align-items:center; justify-content:center; font-size:30px;">
@@ -154,9 +218,9 @@ type AuthMode = 'otp' | 'password' | 'signup';
             </button>
           </div>
         } @else {
-          <h1>{{ lang.t('Commuter Sign In', 'यूज़र लॉगिन') }}</h1>
+          <h1>{{ lang.t('My Profile & Settings', 'मेरी प्रोफ़ाइल और सेटिंग्स') }}</h1>
           <div class="sub">
-            {{ lang.t('Sign in to sync your saved Kota stops, arrival alerts, and complaints across devices.', 'अपनी सेव्ड बसें व अलर्ट्स सिंक करने के लिए लॉगिन करें।') }}
+            {{ lang.t('Sign in to sync saved Kota stops & alerts, or customize language & notification settings below.', 'सेव्ड स्टॉप व अलर्ट्स सिंक करने के लिए लॉगिन करें या नीचे सेटिंग्स बदलें।') }}
           </div>
 
           <div class="mode-tabs" role="tablist">
@@ -170,7 +234,6 @@ type AuthMode = 'otp' | 'password' | 'signup';
               <p class="err-box" role="alert">{{ errorMsg() }}</p>
             }
 
-            <!-- Mode 1: Phone OTP -->
             @if (mode() === 'otp') {
               <div class="demo-hint">
                 Instant POC Demo OTP: enter any 10-digit number and verify with OTP <strong>123456</strong>.
@@ -189,7 +252,6 @@ type AuthMode = 'otp' | 'password' | 'signup';
               }
             }
 
-            <!-- Mode 2: Password Login -->
             @if (mode() === 'password') {
               <div class="demo-hint">
                 Demo Student: <strong>9829111222</strong> (or <strong>student&#64;kotabus.in</strong>) • Password: <strong>student123</strong>
@@ -201,7 +263,6 @@ type AuthMode = 'otp' | 'password' | 'signup';
               <button type="button" class="primary-btn pressable" (click)="loginPassword()">Sign In</button>
             }
 
-            <!-- Mode 3: Sign Up -->
             @if (mode() === 'signup') {
               <label for="u-reg-name">Full Name *</label>
               <input id="u-reg-name" [(ngModel)]="reg.name" type="text" placeholder="e.g. Riya Verma" />
@@ -213,12 +274,119 @@ type AuthMode = 'otp' | 'password' | 'signup';
               <input id="u-reg-area" [(ngModel)]="reg.area" type="text" placeholder="Talwandi / Indra Vihar" />
               <label for="u-reg-pass">Password (min 6 chars) *</label>
               <input id="u-reg-pass" [(ngModel)]="reg.password" type="password" autocomplete="new-password" />
-              <button type="button" class="primary-btn pressable" (click)="signup()">Create Student Account</button>
+              <button type="button" class="primary-btn pressable" (click)="signup()">Create Account</button>
             }
           </div>
         }
 
-        <div class="card" style="margin-top:12px; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px;">
+        <!-- App Settings -->
+        <div class="sec-h">{{ lang.t('App Preferences', 'ऐप सेटिंग्स') }}</div>
+        <div class="menu-card">
+          <button type="button" class="menu-row pressable" (click)="openLanguageScreen()">
+            <div class="mr-left">
+              <div class="mr-ico" aria-hidden="true"><ion-icon name="language-outline"></ion-icon></div>
+              <div>
+                <div class="mr-title">{{ lang.t('App Language', 'ऐप की भाषा') }}</div>
+                <div class="mr-sub">{{ lang.lang() === 'hi' ? 'हिन्दी (Hindi)' : 'English' }}</div>
+              </div>
+            </div>
+            <ion-icon name="chevron-forward-outline" style="color:#94a3b8;" aria-hidden="true"></ion-icon>
+          </button>
+
+          <button type="button" class="menu-row pressable" (click)="openPermissions()">
+            <div class="mr-left">
+              <div class="mr-ico" aria-hidden="true"><ion-icon name="location-outline"></ion-icon></div>
+              <div>
+                <div class="mr-title">{{ lang.t('Location & Permissions', 'लोकेशन और अनुमतियाँ') }}</div>
+                <div class="mr-sub">GPS: {{ appState.gpsStatus() }} • Area: {{ appState.currentArea() }}</div>
+              </div>
+            </div>
+            <ion-icon name="chevron-forward-outline" style="color:#94a3b8;" aria-hidden="true"></ion-icon>
+          </button>
+        </div>
+
+        <!-- Notification Preferences -->
+        <div class="sec-h">{{ lang.t('Notification Preferences', 'सूचना प्राथमिकताएँ') }}</div>
+        <div class="menu-card">
+          <div class="menu-row" style="cursor:default;">
+            <div class="mr-left">
+              <div class="mr-ico" aria-hidden="true"><ion-icon name="notifications-outline"></ion-icon></div>
+              <div>
+                <div class="mr-title">{{ lang.t('Bus Arrival Alerts', 'बस आगमन अलर्ट') }}</div>
+                <div class="mr-sub">{{ lang.t('Alert before bus reaches your stop', 'बस आने से पहले सूचना') }}</div>
+              </div>
+            </div>
+            <button type="button" class="toggle-pill" [class.on]="appState.notifPrefs().arrivalAlerts" [class.off]="!appState.notifPrefs().arrivalAlerts" (click)="togglePref('arrivalAlerts')">
+              {{ appState.notifPrefs().arrivalAlerts ? 'ON' : 'OFF' }}
+            </button>
+          </div>
+
+          <div class="menu-row" style="cursor:default;">
+            <div class="mr-left">
+              <div class="mr-ico" style="background:#fef3c7; color:#b45309;" aria-hidden="true"><ion-icon name="notifications-outline"></ion-icon></div>
+              <div>
+                <div class="mr-title">{{ lang.t('Delays & Route Diversions', 'देरी व मार्ग परिवर्तन') }}</div>
+                <div class="mr-sub">{{ lang.t('Traffic & control room advisories', 'ट्रैफिक व कंट्रोल रूम अपडेट्स') }}</div>
+              </div>
+            </div>
+            <button type="button" class="toggle-pill" [class.on]="appState.notifPrefs().delayAlerts" [class.off]="!appState.notifPrefs().delayAlerts" (click)="togglePref('delayAlerts')">
+              {{ appState.notifPrefs().delayAlerts ? 'ON' : 'OFF' }}
+            </button>
+          </div>
+
+          <div class="menu-row" style="cursor:default;">
+            <div class="mr-left">
+              <div class="mr-ico" style="background:#e0f2fe; color:#0284c7;" aria-hidden="true"><ion-icon name="notifications-outline"></ion-icon></div>
+              <div>
+                <div class="mr-title">{{ lang.t('Get-off Stop Reminders', 'उतरने के स्टॉप का अलर्ट') }}</div>
+                <div class="mr-sub">{{ lang.t('"Aapka stop aane wala hai" alerts', '"आपका स्टॉप आने वाला है" रिमाइंडर') }}</div>
+              </div>
+            </div>
+            <button type="button" class="toggle-pill" [class.on]="appState.notifPrefs().getOffAlerts" [class.off]="!appState.notifPrefs().getOffAlerts" (click)="togglePref('getOffAlerts')">
+              {{ appState.notifPrefs().getOffAlerts ? 'ON' : 'OFF' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Support & Legal -->
+        <div class="sec-h">{{ lang.t('Support & Legal', 'सहायता और कानूनी जानकारी') }}</div>
+        <div class="menu-card">
+          <button type="button" class="menu-row pressable" (click)="openHelp()">
+            <div class="mr-left">
+              <div class="mr-ico" aria-hidden="true"><ion-icon name="help-circle-outline"></ion-icon></div>
+              <div>
+                <div class="mr-title">{{ lang.t('Help & Feedback', 'सहायता और फीडबैक') }}</div>
+                <div class="mr-sub">{{ lang.t('Report an issue, complaint & support', 'शिकायत दर्ज करें और सहायता पाएं') }}</div>
+              </div>
+            </div>
+            <ion-icon name="chevron-forward-outline" style="color:#94a3b8;" aria-hidden="true"></ion-icon>
+          </button>
+
+          <button type="button" class="menu-row pressable" (click)="openAbout()">
+            <div class="mr-left">
+              <div class="mr-ico" aria-hidden="true"><ion-icon name="document-text-outline"></ion-icon></div>
+              <div>
+                <div class="mr-title">{{ lang.t('About, Terms & Privacy Policy', 'ऐप, नियम व गोपनीयता नीति') }}</div>
+                <div class="mr-sub">v{{ liveUpdate.currentVersion }} • Play Store &amp; App Store Info</div>
+              </div>
+            </div>
+            <ion-icon name="chevron-forward-outline" style="color:#94a3b8;" aria-hidden="true"></ion-icon>
+          </button>
+
+          <button type="button" class="menu-row pressable" (click)="replayOnboarding()">
+            <div class="mr-left">
+              <div class="mr-ico" style="background:#f1f5f9; color:#475569;" aria-hidden="true"><ion-icon name="refresh-outline"></ion-icon></div>
+              <div>
+                <div class="mr-title">{{ lang.t('Replay Welcome & Intro Screens', 'वेलकम व इंट्रो स्क्रीन फिर देखें') }}</div>
+                <div class="mr-sub">{{ lang.t('Splash → Language → Onboarding → Permissions', 'स्प्लैश → भाषा → ऑनबोर्डिंग → अनुमतियाँ') }}</div>
+              </div>
+            </div>
+            <ion-icon name="chevron-forward-outline" style="color:#94a3b8;" aria-hidden="true"></ion-icon>
+          </button>
+        </div>
+
+        <!-- Auto Live Updates (OTA) -->
+        <div class="card" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px;">
           <div style="min-width:0;">
             <div style="font-size:12px; font-weight:800; color:var(--kb-ink);">Auto Live Updates (OTA)</div>
             <div style="font-size:11px; color:var(--kb-muted); font-variant-numeric:tabular-nums;">
@@ -240,9 +408,11 @@ type AuthMode = 'otp' | 'password' | 'signup';
   `,
 })
 export class ProfilePage implements OnInit {
+  private router = inject(Router);
   auth = inject(AuthService);
   lang = inject(LangService);
   liveUpdate = inject(LiveUpdateService);
+  appState = inject(AppStateService);
 
   mode = signal<AuthMode>('otp');
   otpSent = signal(false);
@@ -260,7 +430,22 @@ export class ProfilePage implements OnInit {
   reg = { name: '', phone: '', email: '', area: 'Talwandi, Kota', password: '' };
 
   constructor() {
-    addIcons({ personCircleOutline, callOutline, lockClosedOutline, logOutOutline, checkmarkCircleOutline, starOutline, notificationsOutline });
+    addIcons({
+      personCircleOutline,
+      callOutline,
+      lockClosedOutline,
+      logOutOutline,
+      checkmarkCircleOutline,
+      starOutline,
+      notificationsOutline,
+      languageOutline,
+      locationOutline,
+      helpCircleOutline,
+      documentTextOutline,
+      chevronForwardOutline,
+      cloudOfflineOutline,
+      refreshOutline,
+    });
   }
 
   ngOnInit(): void {
@@ -332,6 +517,33 @@ export class ProfilePage implements OnInit {
   logout(): void {
     this.auth.logout();
     this.toast.set('Signed out cleanly.');
+  }
+
+  togglePref(key: keyof NotificationPrefs): void {
+    const cur = this.appState.notifPrefs()[key];
+    this.appState.updateNotifPref(key, !cur);
+    this.toast.set('Notification preference updated.');
+  }
+
+  openLanguageScreen(): void {
+    this.router.navigate(['/language'], { queryParams: { from: 'settings' } });
+  }
+
+  openPermissions(): void {
+    this.router.navigate(['/permissions']);
+  }
+
+  openHelp(): void {
+    this.router.navigate(['/help']);
+  }
+
+  openAbout(): void {
+    this.router.navigate(['/about']);
+  }
+
+  replayOnboarding(): void {
+    this.appState.resetOnboarding();
+    this.router.navigateByUrl('/splash', { replaceUrl: true });
   }
 
   async checkUpdatesNow(): Promise<void> {

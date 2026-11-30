@@ -19,11 +19,19 @@ import {
   busOutline,
   gitCompareOutline,
   chevronForwardOutline,
+  timeOutline,
+  locationOutline,
+  searchOutline,
+  calendarOutline,
+  navigateCircleOutline,
 } from 'ionicons/icons';
 import { ApiService } from '../../core/api.service';
 import { LangService } from '../../core/lang.service';
+import { AppStateService } from '../../core/app-state.service';
+import { ActiveJourneyService } from '../../core/active-journey.service';
 import { KotaStop } from '../../core/models';
 import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.component';
+import { StateFeedbackComponent } from '../../shared/state-feedback.component';
 
 @Component({
   selector: 'app-search',
@@ -41,10 +49,26 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
     IonButtons,
     IonButton,
     KotaBrandHeaderComponent,
+    StateFeedbackComponent,
   ],
   styles: [`
     .page-wrap { padding: 14px 16px 32px; background: var(--kb-canvas); min-height: calc(100% - 62px); }
-    .top-heading { font-size: 18px; font-weight: 800; color: var(--kb-ink); margin: 2px 0 12px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .top-heading { font-size: 18px; font-weight: 800; color: var(--kb-ink); margin: 0; }
+    .bus-search-link {
+      min-height: 36px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--kb-mint-border);
+      background: var(--kb-mint);
+      color: var(--kb-brand-hover);
+      font-size: 11.5px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
 
     .connector-card {
       background: var(--kb-surface);
@@ -88,6 +112,23 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
       font-size: 19px;
       cursor: pointer;
       flex-shrink: 0;
+    }
+
+    .find-cta {
+      width: 100%;
+      min-height: 46px;
+      margin-top: 10px;
+      border-radius: 13px;
+      border: none;
+      background: linear-gradient(135deg, #008962 0%, #006e4f 100%);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
     }
 
     .preset-strip { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 4px; }
@@ -147,27 +188,39 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
 
     .live-bus-option {
       width: 100%;
-      min-height: 52px;
       margin-top: 10px;
       background: #f4f8f6;
       border: 1px solid var(--kb-border);
       border-radius: 12px;
       padding: 10px 12px;
+    }
+    .opt-actions {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      cursor: pointer;
-      text-align: left;
+      gap: 8px;
+      margin-top: 8px;
     }
     .track-cta {
+      flex: 1;
+      min-height: 40px;
       background: var(--kb-brand);
       color: #ffffff;
       font-size: 12px;
       font-weight: 800;
-      padding: 7px 12px;
-      border-radius: 999px;
-      white-space: nowrap;
+      padding: 6px 12px;
+      border-radius: 10px;
       border: none;
+      cursor: pointer;
+    }
+    .ghost-cta {
+      flex: 1;
+      min-height: 40px;
+      background: var(--kb-surface);
+      color: var(--kb-brand-hover);
+      border: 1px solid var(--kb-mint-border);
+      font-size: 12px;
+      font-weight: 800;
+      padding: 6px 12px;
+      border-radius: 10px;
       cursor: pointer;
     }
 
@@ -192,6 +245,17 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
       margin-bottom: 12px;
       background: var(--kb-surface);
     }
+    .picker-sec {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--kb-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin: 12px 0 6px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
     .picker-row {
       width: 100%;
       min-height: 52px;
@@ -211,7 +275,13 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
       <app-kota-brand-header></app-kota-brand-header>
 
       <main class="page-wrap">
-        <h1 class="top-heading">{{ lang.t('Plan Your Kota Bus Journey', 'अपनी कोटा बस यात्रा प्लान करें') }}</h1>
+        <div class="top-bar">
+          <h1 class="top-heading">{{ lang.t('Journey Planner', 'यात्रा प्लानर') }}</h1>
+          <button type="button" class="bus-search-link pressable" (click)="openAllRoutes()">
+            <ion-icon name="bus-outline" aria-hidden="true"></ion-icon>
+            <span>{{ lang.t('Search Bus No.', 'बस नंबर खोजें') }}</span>
+          </button>
+        </div>
 
         <div class="connector-card">
           <div class="pin-rail" aria-hidden="true">
@@ -222,11 +292,11 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
 
           <div class="field-stack">
             <button type="button" class="stop-picker-btn pressable" (click)="openPicker('from')">
-              <div class="lbl">{{ lang.t('Boarding Stop', 'बोर्डिंग स्टॉप') }}</div>
+              <div class="lbl">{{ lang.t('From • Boarding Stop', 'कहाँ से • बोर्डिंग स्टॉप') }}</div>
               <div class="val">{{ stopName(fromStopId()) }}</div>
             </button>
             <button type="button" class="stop-picker-btn pressable" (click)="openPicker('to')">
-              <div class="lbl">{{ lang.t('Destination Stop', 'गंतव्य स्टॉप') }}</div>
+              <div class="lbl">{{ lang.t('To • Destination Stop', 'कहाँ तक • गंतव्य स्टॉप') }}</div>
               <div class="val">{{ stopName(toStopId()) }}</div>
             </button>
           </div>
@@ -235,6 +305,11 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
             <ion-icon name="swap-vertical-outline" aria-hidden="true"></ion-icon>
           </button>
         </div>
+
+        <button type="button" class="find-cta pressable" (click)="openAvailableBuses()">
+          <ion-icon name="search-outline" aria-hidden="true"></ion-icon>
+          <span>{{ lang.t('Show All Available Buses', 'उपलब्ध बसें देखें') }}</span>
+        </button>
 
         <!-- 1-Tap Popular Kota Corridors -->
         <div class="preset-strip" role="group" aria-label="Popular Kota corridors">
@@ -258,7 +333,15 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
             <span>{{ lang.t('Direct Electric Buses', 'सीधी इलेक्ट्रिक बसें') }} ({{ res.direct.length }})</span>
           </div>
 
-          @if (res.direct.length === 0) {
+          @if (res.direct.length === 0 && res.interchanges.length === 0) {
+            <app-state-feedback
+              type="no-bus"
+              [primaryLabel]="lang.t('Browse All Routes', 'सभी रूट देखें')"
+              (primaryAction)="openAllRoutes()">
+            </app-state-feedback>
+          }
+
+          @if (res.direct.length === 0 && res.interchanges.length > 0) {
             <div style="background:#fff; border:1px dashed #cbd5e1; border-radius:14px; padding:14px; font-size:13px; color:var(--kb-muted);">
               {{ lang.t('No direct bus connects these two stops. See the 1-Transfer Interchange route below.', 'इन दोनों स्टॉप के बीच सीधी बस नहीं है — नीचे 1-इंटरचेंज रूट देखें।') }}
             </div>
@@ -288,23 +371,38 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
               </div>
 
               @for (bus of route.liveBuses; track bus.tripId) {
-                <button type="button" class="live-bus-option pressable" (click)="track(bus.tripId)">
-                  <div style="min-width:0; padding-right:8px;">
+                <div class="live-bus-option">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                     <div style="font-size:13px; font-weight:800; color:var(--kb-ink); display:flex; align-items:center; gap:6px;">
                       <span>Bus {{ bus.busNumber }}</span>
                       <span class="kb-pill" [ngClass]="'kb-pill-occ-' + bus.occupancy">{{ bus.occupancy }}</span>
                     </div>
-                    <div class="tabular" style="font-size:12px; color:var(--kb-muted); margin-top:3px;">
-                      {{ bus.currentLocationLabel }} • Arrives in <strong>{{ bus.etaToBoardMin === 0 ? 'Now' : bus.etaToBoardMin + ' min' }}</strong>
-                    </div>
+                    <span class="tabular" style="font-size:12px; font-weight:800; color:var(--kb-amber-text);">
+                      {{ bus.etaToBoardMin === 0 ? 'Arriving Now' : 'In ' + bus.etaToBoardMin + ' min' }}
+                    </span>
                   </div>
-                  <span class="track-cta">{{ lang.t('Track', 'ट्रैक') }}</span>
-                </button>
+                  <div style="font-size:12px; color:var(--kb-muted); margin-top:3px;">
+                    {{ bus.currentLocationLabel }}
+                  </div>
+                  <div class="opt-actions">
+                    <button type="button" class="ghost-cta pressable" (click)="openBusDetails(bus.tripId)">
+                      {{ lang.t('Bus Details', 'बस विवरण') }}
+                    </button>
+                    <button type="button" class="track-cta pressable" (click)="startMyJourney(route, bus)">
+                      {{ lang.t('Start Journey', 'यात्रा शुरू करें') }}
+                    </button>
+                  </div>
+                </div>
               }
 
               @if (!route.liveBuses.length) {
-                <div style="font-size:12px; color:var(--kb-muted); margin-top:10px; padding-top:8px; border-top:1px dashed #e2e8f0;">
-                  Next scheduled departure in ~{{ route.frequencyMin }} min.
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; padding-top:8px; border-top:1px dashed #e2e8f0;">
+                  <span style="font-size:12px; color:var(--kb-muted);">
+                    Next scheduled in ~{{ route.frequencyMin }} min.
+                  </span>
+                  <button type="button" class="ghost-cta pressable" style="flex:0 0 auto;" (click)="openTimetable(route.routeId)">
+                    {{ lang.t('Timetable', 'समय-सारणी') }}
+                  </button>
                 </div>
               }
             </div>
@@ -339,7 +437,7 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
                 </div>
 
                 @if (opt.leg1.liveTripId) {
-                  <button type="button" class="track-cta pressable" style="margin-top:10px; min-height:44px; padding:0 16px;" (click)="track(opt.leg1.liveTripId)">
+                  <button type="button" class="track-cta pressable" style="width:100%; margin-top:10px; min-height:44px;" (click)="openBusDetails(opt.leg1.liveTripId)">
                     Track First Bus (Bus {{ opt.leg1.busNumber }}) Live
                   </button>
                 }
@@ -349,7 +447,7 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
         }
       </main>
 
-      <!-- Searchable Stop Picker Modal -->
+      <!-- Search Location Modal: Suggestions + Recent Searches + Nearby Stops -->
       <ion-modal [isOpen]="pickerTarget() !== null" (didDismiss)="pickerTarget.set(null)">
         <ng-template>
           <ion-header>
@@ -366,7 +464,7 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
           </ion-header>
           <ion-content class="ion-padding">
             <label for="kota-stop-search" style="display:block; font-size:12px; font-weight:700; color:var(--kb-muted); margin-bottom:6px;">
-              Search stop, coaching hub, or area
+              {{ lang.t('Search stop, coaching hub, or area', 'स्टॉप, कोचिंग हब या क्षेत्र खोजें') }}
             </label>
             <input id="kota-stop-search"
                    class="picker-search"
@@ -374,6 +472,42 @@ import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.compone
                    (ngModelChange)="pickerQuery.set($event)"
                    placeholder="Talwandi, Allen, Station, Kunhadi..." />
 
+            @if (!pickerQuery().trim() && appState.recentStopSearches().length > 0) {
+              <div class="picker-sec">
+                <ion-icon name="time-outline" aria-hidden="true"></ion-icon>
+                <span>{{ lang.t('Recent Searches', 'हाल की खोजें') }}</span>
+              </div>
+              @for (rs of appState.recentStopSearches(); track rs.id) {
+                <button type="button" class="picker-row pressable" (click)="pickStopById(rs.id)">
+                  <div>
+                    <div style="font-size:14px; font-weight:800; color:var(--kb-ink);">{{ lang.t(rs.nameEn, rs.nameHi) }}</div>
+                    <div style="font-size:12px; color:var(--kb-muted);">{{ rs.area }}</div>
+                  </div>
+                  <span class="kb-pill kb-pill-slate">Recent</span>
+                </button>
+              }
+            }
+
+            @if (!pickerQuery().trim() && nearbyStops().length > 0) {
+              <div class="picker-sec">
+                <ion-icon name="location-outline" aria-hidden="true"></ion-icon>
+                <span>{{ lang.t('Nearby Stops', 'नज़दीकी स्टॉप') }}</span>
+              </div>
+              @for (ns of nearbyStops().slice(0, 3); track ns.id) {
+                <button type="button" class="picker-row pressable" (click)="pickStop(ns)">
+                  <div>
+                    <div style="font-size:14px; font-weight:800; color:var(--kb-ink);">{{ lang.t(ns.name_en, ns.name_hi) }}</div>
+                    <div style="font-size:12px; color:var(--kb-muted);">{{ ns.area }}</div>
+                  </div>
+                  <span class="kb-pill kb-pill-mint tabular">~{{ ((ns.distanceM || 300) / 1000).toFixed(1) }} km</span>
+                </button>
+              }
+            }
+
+            <div class="picker-sec">
+              <ion-icon name="bus-outline" aria-hidden="true"></ion-icon>
+              <span>{{ pickerQuery().trim() ? lang.t('Matching Suggestions', 'सुझाव') : lang.t('All Kota Stops', 'सभी कोटा स्टॉप') }}</span>
+            </div>
             @for (s of filteredStops(); track s.id) {
               <button type="button" class="picker-row pressable" (click)="pickStop(s)">
                 <div>
@@ -398,8 +532,11 @@ export class SearchPage implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   lang = inject(LangService);
+  appState = inject(AppStateService);
+  private journeySvc = inject(ActiveJourneyService);
 
   stops = signal<KotaStop[]>([]);
+  nearbyStops = signal<KotaStop[]>([]);
   fromStopId = signal('stp_talwandi');
   toStopId = signal('stp_railway_stn');
   result = signal<any>(null);
@@ -420,7 +557,18 @@ export class SearchPage implements OnInit {
   });
 
   constructor() {
-    addIcons({ swapVerticalOutline, closeOutline, busOutline, gitCompareOutline, chevronForwardOutline });
+    addIcons({
+      swapVerticalOutline,
+      closeOutline,
+      busOutline,
+      gitCompareOutline,
+      chevronForwardOutline,
+      timeOutline,
+      locationOutline,
+      searchOutline,
+      calendarOutline,
+      navigateCircleOutline,
+    });
   }
 
   ngOnInit(): void {
@@ -436,6 +584,10 @@ export class SearchPage implements OnInit {
       this.stops.set(stops);
       this.search();
     });
+    this.api.getNearbyStops(this.appState.userLat(), this.appState.userLng()).subscribe({
+      next: (ns) => this.nearbyStops.set(ns),
+      error: () => {},
+    });
   }
 
   stopName(id: string): string {
@@ -449,10 +601,16 @@ export class SearchPage implements OnInit {
   }
 
   pickStop(stop: KotaStop): void {
+    this.appState.addRecentStop(stop);
     if (this.pickerTarget() === 'from') this.fromStopId.set(stop.id);
     else if (this.pickerTarget() === 'to') this.toStopId.set(stop.id);
     this.pickerTarget.set(null);
     this.search();
+  }
+
+  pickStopById(id: string): void {
+    const found = this.stops().find((s) => s.id === id);
+    if (found) this.pickStop(found);
   }
 
   swapStops(): void {
@@ -470,10 +628,45 @@ export class SearchPage implements OnInit {
 
   search(): void {
     if (!this.fromStopId() || !this.toStopId() || this.fromStopId() === this.toStopId()) return;
-    this.api.planJourney(this.fromStopId(), this.toStopId()).subscribe((res) => this.result.set(res));
+    this.api.planJourney(this.fromStopId(), this.toStopId()).subscribe((res) => {
+      this.result.set(res);
+      if (res?.fromStop && res?.toStop) {
+        this.appState.recordJourneySearch(res.fromStop.id, res.fromStop.name_en, res.toStop.id, res.toStop.name_en);
+      }
+    });
   }
 
-  track(tripId: string): void {
-    this.router.navigate(['/track', tripId]);
+  openAvailableBuses(): void {
+    this.router.navigate(['/available-buses'], {
+      queryParams: { from: this.fromStopId(), to: this.toStopId() },
+    });
+  }
+
+  openAllRoutes(): void {
+    this.router.navigate(['/routes']);
+  }
+
+  openBusDetails(tripId: string): void {
+    this.router.navigate(['/bus', tripId]);
+  }
+
+  openTimetable(routeId: string): void {
+    this.router.navigate(['/timetable', routeId]);
+  }
+
+  startMyJourney(route: any, bus: any): void {
+    this.journeySvc.startJourney({
+      tripId: bus.tripId,
+      busNumber: bus.busNumber,
+      busType: bus.busType || 'Electric AC',
+      routeId: route.routeId,
+      routeNameEn: route.routeNameEn,
+      routeNameHi: route.routeNameHi,
+      boardingStopId: this.fromStopId(),
+      boardingStopName: this.stopName(this.fromStopId()),
+      destinationStopId: this.toStopId(),
+      destinationStopName: this.stopName(this.toStopId()),
+    });
+    this.router.navigate(['/active-journey']);
   }
 }

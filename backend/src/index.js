@@ -8,7 +8,7 @@ const { Server } = require('socket.io');
 
 const { initSchema, DB_PATH } = require('./db/database');
 const { seedKotaData } = require('./db/seed-kota');
-const { buildLiveTripSnapshot, getAllActiveTripSnapshots } = require('./services/transit.engine');
+const { buildLiveTripSnapshot, getAllActiveTripSnapshots, getFleetOverview } = require('./services/transit.engine');
 const simulator = require('./services/simulator');
 const { createPassengerRouter } = require('./routes/passenger.routes');
 const { createDriverRouter } = require('./routes/driver.routes');
@@ -92,6 +92,7 @@ io.on('connection', (socket) => {
   socket.on('subscribe:radar', () => {
     socket.join('kota:radar');
     socket.emit('radar:initial', getAllActiveTripSnapshots());
+    socket.emit('radar:fleet_overview', getFleetOverview());
   });
 
   socket.on('unsubscribe:radar', () => {

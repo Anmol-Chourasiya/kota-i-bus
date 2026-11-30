@@ -1,6 +1,6 @@
 const { queryAll, queryOne, runSql } = require('../db/database');
 const { interpolateAlongPolyline } = require('./geo');
-const { getRouteWithStops, startNewTrip, updateTripPosition } = require('./transit.engine');
+const { getRouteWithStops, startNewTrip, updateTripPosition, getFleetOverview } = require('./transit.engine');
 
 class KotaBusSimulator {
   constructor() {
@@ -9,6 +9,7 @@ class KotaBusSimulator {
     this.timer = null;
     this.io = null;
     this.dwellTicks = new Map(); // tripId -> remaining ticks paused at major stop
+    this.tickCounter = 0;
   }
 
   init(io) {
@@ -136,6 +137,20 @@ class KotaBusSimulator {
         },
         this.io
       );
+    }
+
+    // Periodically tick charging EV bus battery levels & emit full fleet overview (Moving/Idle/Charging/Offline)
+    this.tickCounter += 1;
+    if (this.tickCounter % 4 === 0) {
+      const chargingBuses = queryAll(`SELECT id, battery_pct FROM buses WHERE fleet_status = 'CHARGING'`);
+      const now = new Date().toISOString();
+      for (const cb of chargingBuses) {
+        const nextPct = (cb.battery_pct ?? 55) >= 98 ? 48 : (cb.battery_pct ?? 55) + 1;
+        runSql(`UPDATE buses SET battery_pct = ?, last_updated_at = ? WHERE id = ?`, [nextPct, now, cb.id]);
+      }
+      if (this.io) {
+        this.io.to('kota:radar').emit('radar:fleet_overview', getFleetOverview());
+      }
     }
   }
 

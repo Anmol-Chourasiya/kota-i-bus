@@ -32,10 +32,14 @@ import {
   informationCircleOutline,
   flash,
   constructOutline,
+  calendarOutline,
+  navigateCircleOutline,
+  listOutline,
 } from 'ionicons/icons';
 import { ApiService } from '../../core/api.service';
 import { SocketService } from '../../core/socket.service';
 import { LangService } from '../../core/lang.service';
+import { ActiveJourneyService } from '../../core/active-journey.service';
 import { LiveTripSnapshot, TimelineStop } from '../../core/models';
 import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.component';
 import { ElectricBusSvgComponent } from '../../shared/electric-bus-svg.component';
@@ -329,9 +333,28 @@ import { KotaMapComponent, MapBusPin, MapStopPin } from '../../shared/kota-map.c
               </div>
             }
 
+            <!-- Quick Screen Navigation Pills (Complete Stops / Timetable / Start Journey) -->
+            <div style="display:flex; gap:8px; margin:0 0 12px; overflow-x:auto;">
+              <button type="button" class="pressable" (click)="openRouteStops(t.tripId)"
+                      style="min-height:38px; padding:6px 12px; border-radius:999px; border:1px solid var(--kb-border); background:#fff; color:var(--kb-ink); font-size:12px; font-weight:800; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; cursor:pointer;">
+                <ion-icon name="list-outline" style="color:var(--kb-brand);" aria-hidden="true"></ion-icon>
+                <span>{{ lang.t('Complete Route', 'पूरा रूट') }}</span>
+              </button>
+              <button type="button" class="pressable" (click)="openTimetable(t.routeId)"
+                      style="min-height:38px; padding:6px 12px; border-radius:999px; border:1px solid var(--kb-border); background:#fff; color:var(--kb-ink); font-size:12px; font-weight:800; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; cursor:pointer;">
+                <ion-icon name="calendar-outline" style="color:var(--kb-brand);" aria-hidden="true"></ion-icon>
+                <span>{{ lang.t('Timetable', 'टाइमटेबल') }}</span>
+              </button>
+              <button type="button" class="pressable" (click)="startJourneyFromTrack(t)"
+                      style="min-height:38px; padding:6px 12px; border-radius:999px; border:1px solid var(--kb-mint-border); background:var(--kb-mint); color:var(--kb-brand-hover); font-size:12px; font-weight:800; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; cursor:pointer;">
+                <ion-icon name="navigate-circle-outline" aria-hidden="true"></ion-icon>
+                <span>{{ lang.t('Start Journey', 'यात्रा शुरू करें') }}</span>
+              </button>
+            </div>
+
             <!-- Live Google Maps / Fallback Route Map -->
             <app-kota-map
-              [height]="208"
+              [height]="240"
               [centerLat]="t.lat || 25.175"
               [centerLng]="t.lng || 75.855"
               [zoom]="13"
@@ -514,6 +537,7 @@ export class TrackPage implements OnInit, OnDestroy {
   private router = inject(Router);
   private api = inject(ApiService);
   private socket = inject(SocketService);
+  private journeySvc = inject(ActiveJourneyService);
   lang = inject(LangService);
 
   tripId = '';
@@ -557,8 +581,9 @@ export class TrackPage implements OnInit, OnDestroy {
         busNumber: t.busNumber,
         lat: t.lat,
         lng: t.lng,
-        subtitle: t.freshness === 'LIVE' ? 'Live' : t.freshness,
+        subtitle: t.vehicleState === 'IDLE' ? 'Idle' : (t.freshness === 'LIVE' ? 'Live' : t.freshness),
         highlight: true,
+        vehicleState: t.vehicleState || 'MOVING',
       },
     ];
   });
@@ -576,6 +601,9 @@ export class TrackPage implements OnInit, OnDestroy {
       informationCircleOutline,
       flash,
       constructOutline,
+      calendarOutline,
+      navigateCircleOutline,
+      listOutline,
     });
 
     effect(() => {
@@ -608,6 +636,32 @@ export class TrackPage implements OnInit, OnDestroy {
 
   goBack(): void {
     this.router.navigate(['/tabs/home']);
+  }
+
+  openRouteStops(tripId: string): void {
+    this.router.navigate(['/route-stops', tripId]);
+  }
+
+  openTimetable(routeId: string): void {
+    this.router.navigate(['/timetable', routeId]);
+  }
+
+  startJourneyFromTrack(t: LiveTripSnapshot): void {
+    const board = this.selectedStop() || t.timeline.find((s) => s.status !== 'DEPARTED') || t.timeline[0];
+    const dest = t.timeline[t.timeline.length - 1];
+    this.journeySvc.startJourney({
+      tripId: t.tripId,
+      busNumber: t.busNumber,
+      busType: t.busType,
+      routeId: t.routeId,
+      routeNameEn: t.routeNameEn,
+      routeNameHi: t.routeNameHi,
+      boardingStopId: board?.stopId || '',
+      boardingStopName: board?.nameEn || t.originName,
+      destinationStopId: dest?.stopId || '',
+      destinationStopName: dest?.nameEn || t.destinationName,
+    });
+    this.router.navigate(['/active-journey']);
   }
 
   selectedStop(): TimelineStop | undefined {

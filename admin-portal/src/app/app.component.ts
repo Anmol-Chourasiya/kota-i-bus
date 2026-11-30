@@ -7,6 +7,7 @@ import {
   ViewChild,
   inject,
   signal,
+  computed,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -48,6 +49,18 @@ type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'users'
     .card { background: #fff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 16px; margin-bottom: 16px; }
     #admin-kota-map { height: 420px; width: 100%; border-radius: 10px; }
     .trip-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+    .fleet-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .ff-chip {
+      border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px;
+      padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .ff-chip.active-ALL { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .ff-chip.active-MOVING { background: #059669; color: #fff; border-color: #059669; }
+    .ff-chip.active-IDLE { background: #d97706; color: #fff; border-color: #d97706; }
+    .ff-chip.active-CHARGING { background: #0284c7; color: #fff; border-color: #0284c7; }
+    .ff-chip.active-OFFLINE { background: #475569; color: #fff; border-color: #475569; }
+    .ff-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
     .banner-toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; padding: 11px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); z-index: 9999; }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: flex; align-items: center; justify-content: center; z-index: 9000; }
@@ -133,39 +146,57 @@ type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'users'
           <!-- TAB 1: LIVE FLEET RADAR -->
           <ng-container *ngIf="activeTab() === 'radar'">
             <div class="kpi-grid">
-              <div class="kpi"><div class="lbl">Active Live Trips</div><div class="val" style="color:#059669;">{{ activeTrips().length }}</div></div>
-              <div class="kpi"><div class="lbl">Total Kota Buses</div><div class="val">{{ kpis().totalBuses }}</div></div>
-              <div class="kpi"><div class="lbl">Published Routes</div><div class="val">{{ kpis().totalRoutes }}</div></div>
-              <div class="kpi"><div class="lbl">Kota Bus Stops</div><div class="val">{{ kpis().totalStops }}</div></div>
-              <div class="kpi"><div class="lbl">Delayed / Alerts</div><div class="val" style="color:#d97706;">{{ kpis().delayedTripsCount }}</div></div>
+              <div class="kpi"><div class="lbl">Moving Buses</div><div class="val" style="color:#059669;">{{ fleetCounts().moving }}</div></div>
+              <div class="kpi"><div class="lbl">Idle / Halted</div><div class="val" style="color:#d97706;">{{ fleetCounts().idle }}</div></div>
+              <div class="kpi"><div class="lbl">Charging (Depot)</div><div class="val" style="color:#0284c7;">{{ fleetCounts().charging }}</div></div>
+              <div class="kpi"><div class="lbl">GPS Offline</div><div class="val" style="color:#475569;">{{ fleetCounts().offline }}</div></div>
+              <div class="kpi"><div class="lbl">Total Kota Fleet</div><div class="val">{{ fleetCounts().total || kpis().totalBuses }}</div></div>
               <div class="kpi"><div class="lbl">Open Complaints</div><div class="val" style="color:#dc2626;">{{ kpis().openComplaints }}</div></div>
+            </div>
+
+            <div class="fleet-filter-bar">
+              <button class="ff-chip" [class.active-ALL]="fleetFilter() === 'ALL'" (click)="setFleetFilter('ALL')">
+                All Fleet ({{ fleetCounts().total }})
+              </button>
+              <button class="ff-chip" [class.active-MOVING]="fleetFilter() === 'MOVING'" (click)="setFleetFilter('MOVING')">
+                <span class="ff-dot" style="background:#10b981;"></span> Moving ({{ fleetCounts().moving }})
+              </button>
+              <button class="ff-chip" [class.active-IDLE]="fleetFilter() === 'IDLE'" (click)="setFleetFilter('IDLE')">
+                <span class="ff-dot" style="background:#f59e0b;"></span> Idle ({{ fleetCounts().idle }})
+              </button>
+              <button class="ff-chip" [class.active-CHARGING]="fleetFilter() === 'CHARGING'" (click)="setFleetFilter('CHARGING')">
+                <span class="ff-dot" style="background:#0284c7;"></span> Charging ({{ fleetCounts().charging }})
+              </button>
+              <button class="ff-chip" [class.active-OFFLINE]="fleetFilter() === 'OFFLINE'" (click)="setFleetFilter('OFFLINE')">
+                <span class="ff-dot" style="background:#64748b;"></span> Offline ({{ fleetCounts().offline }})
+              </button>
             </div>
 
             <div class="radar-grid">
               <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                  <strong>🗺️ Live Kota City Bus Map</strong>
-                  <small style="color:#64748b;">Real-time Socket.IO stream (updates every 2.5s)</small>
+                  <strong>Live Kota City Bus Fleet Map (Moving / Idle / Charging / Offline)</strong>
+                  <small style="color:#64748b;">Real-time Socket.IO telemetry</small>
                 </div>
                 <div #adminMap id="admin-kota-map"></div>
               </div>
 
               <div class="card" style="max-height:495px; overflow-y:auto;">
-                <strong style="display:block; margin-bottom:10px;">🚌 Active Buses ({{ activeTrips().length }})</strong>
-                <div class="trip-item" *ngFor="let t of activeTrips()">
-                  <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <strong [style.color]="t.routeColor">Bus {{ t.busNumber }} ({{ t.routeCode }})</strong>
-                    <span class="badge" [ngClass]="t.status === 'BREAKDOWN' ? 'b-red' : (t.freshness === 'MANUAL' ? 'b-amber' : 'b-green')">
-                      {{ t.status === 'BREAKDOWN' ? 'BREAKDOWN' : t.freshness }}
+                <strong style="display:block; margin-bottom:10px;">Kota Fleet Vehicles ({{ filteredFleet().length }})</strong>
+                <div class="trip-item" *ngFor="let t of filteredFleet()">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <strong [style.color]="t.routeColor">Bus {{ t.busNumber }} ({{ t.regNo || t.routeCode }})</strong>
+                    <span class="badge" [ngClass]="stateBadgeClass(t)">
+                      {{ t.status === 'BREAKDOWN' ? 'BREAKDOWN' : (t.vehicleState || 'MOVING') }}
                     </span>
                   </div>
                   <div style="font-size:12px; color:#334155; margin:4px 0;">{{ t.routeNameEn }}</div>
                   <div style="font-size:11px; color:#64748b;">
-                    {{ t.currentLocationLabel }} • {{ t.speedKmh }} km/h • Crowd: <strong>{{ t.occupancy }}</strong> • Source: {{ t.source }}
+                    {{ t.currentLocationLabel }} • {{ t.speedKmh }} km/h • EV Battery: <strong>{{ t.batteryPct ?? 82 }}%</strong>
                   </div>
                   <div style="display:flex; gap:6px; margin-top:8px;">
                     <button class="btn btn-sm btn-outline" (click)="focusBus(t)">Locate</button>
-                    <button class="btn btn-sm btn-amber" (click)="openOverride(t)">Manual Override</button>
+                    <button *ngIf="t.tripId" class="btn btn-sm btn-amber" (click)="openOverride(t)">Manual Override</button>
                   </div>
                 </div>
               </div>
@@ -195,13 +226,21 @@ type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'users'
             <div class="card">
               <h3 style="margin:0 0 10px;">🚍 Registered Kota Fleet ({{ buses().length }})</h3>
               <table>
-                <thead><tr><th>Bus #</th><th>Registration</th><th>Type</th><th>Capacity</th><th>Status</th><th>Action</th></tr></thead>
+                <thead><tr><th>Bus #</th><th>Registration</th><th>Type</th><th>Battery</th><th>Telemetry State</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                   <tr *ngFor="let b of buses()">
                     <td><strong>Bus {{ b.bus_number }}</strong></td>
                     <td>{{ b.reg_no }}</td>
                     <td>{{ b.bus_type }}</td>
-                    <td>{{ b.capacity }}</td>
+                    <td>{{ b.battery_pct ?? 82 }}%</td>
+                    <td>
+                      <select [ngModel]="b.fleet_status || 'MOVING'" (ngModelChange)="updateBusTelemetryState(b, $event)" style="padding:4px 8px; font-size:12px; width:auto;">
+                        <option value="MOVING">MOVING</option>
+                        <option value="IDLE">IDLE</option>
+                        <option value="CHARGING">CHARGING</option>
+                        <option value="OFFLINE">OFFLINE</option>
+                      </select>
+                    </td>
                     <td><span class="badge" [ngClass]="b.status === 'ACTIVE' ? 'b-green' : 'b-amber'">{{ b.status }}</span></td>
                     <td>
                       <button class="btn btn-sm btn-outline" (click)="toggleBusStatus(b)">
@@ -470,6 +509,24 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   kpis = signal<any>({ totalBuses: 0, totalRoutes: 0, totalStops: 0, delayedTripsCount: 0, openComplaints: 0 });
   sim = signal<any>({ running: true, speedMultiplier: 1 });
   activeTrips = signal<any[]>([]);
+  fleetBuses = signal<any[]>([]);
+  fleetFilter = signal<'ALL' | 'MOVING' | 'IDLE' | 'CHARGING' | 'OFFLINE'>('ALL');
+  fleetCounts = computed(() => {
+    const list = this.fleetBuses().length ? this.fleetBuses() : this.activeTrips();
+    return {
+      total: list.length,
+      moving: list.filter((b) => (b.vehicleState || 'MOVING') === 'MOVING').length,
+      idle: list.filter((b) => b.vehicleState === 'IDLE').length,
+      charging: list.filter((b) => b.vehicleState === 'CHARGING').length,
+      offline: list.filter((b) => b.vehicleState === 'OFFLINE').length,
+    };
+  });
+  filteredFleet = computed(() => {
+    const list = this.fleetBuses().length ? this.fleetBuses() : this.activeTrips();
+    const f = this.fleetFilter();
+    if (f === 'ALL') return list;
+    return list.filter((b) => (b.vehicleState || 'MOVING') === f);
+  });
   buses = signal<any[]>([]);
   drivers = signal<any[]>([]);
   routes = signal<any[]>([]);
@@ -577,7 +634,22 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
         }
         return [bus, ...list];
       });
+      this.fleetBuses.update((list) => {
+        if (!list.length) return list;
+        const idx = list.findIndex((f) => f.busId === bus.busId);
+        if (idx < 0) return list;
+        const copy = [...list];
+        copy[idx] = { ...copy[idx], ...bus };
+        return copy;
+      });
       this.syncMarkers();
+    });
+
+    this.socket.on('radar:fleet_overview', (ov: any) => {
+      if (ov?.fleetBuses) {
+        this.fleetBuses.set(ov.fleetBuses);
+        this.syncMarkers();
+      }
     });
 
     this.socket.on('radar:fleet_refresh', () => this.loadDashboard());
@@ -627,6 +699,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
         this.kpis.set(d.kpis);
         this.sim.set(d.simulator);
         this.activeTrips.set(d.activeTrips);
+        if (d.fleetBuses) this.fleetBuses.set(d.fleetBuses);
         this.syncMarkers();
       },
       error: (err) => {
@@ -655,9 +728,31 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     this.syncMarkers();
   }
 
+  setFleetFilter(f: 'ALL' | 'MOVING' | 'IDLE' | 'CHARGING' | 'OFFLINE'): void {
+    this.fleetFilter.set(f);
+    this.syncMarkers();
+  }
+
+  stateBadgeClass(t: any): string {
+    if (t.status === 'BREAKDOWN') return 'b-red';
+    if (t.vehicleState === 'CHARGING') return 'b-blue';
+    if (t.vehicleState === 'IDLE') return 'b-amber';
+    if (t.vehicleState === 'OFFLINE') return 'b-slate';
+    return 'b-green';
+  }
+
+  private statePinColor(t: any): string {
+    if (t.status === 'BREAKDOWN') return '#dc2626';
+    if (t.vehicleState === 'CHARGING') return '#0284c7';
+    if (t.vehicleState === 'IDLE') return '#d97706';
+    if (t.vehicleState === 'OFFLINE') return '#64748b';
+    return '#007554';
+  }
+
   private syncMarkers(): void {
-    const trips = this.activeTrips();
-    const ids = new Set(trips.map((t) => t.tripId));
+    const trips = this.filteredFleet();
+    const keyOf = (t: any) => t.busId || t.tripId;
+    const ids = new Set(trips.map((t) => keyOf(t)));
 
     if (this.mapProvider() === 'google' && this.gMap) {
       const gm = (window as any).google.maps;
@@ -669,17 +764,18 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       }
       for (const t of trips) {
         if (!t.lat || !t.lng) continue;
-        const existing = this.gMarkers.get(t.tripId);
+        const k = keyOf(t);
+        const existing = this.gMarkers.get(k);
         if (existing) {
           existing.setPosition({ lat: t.lat, lng: t.lng });
         } else {
           const m = new gm.Marker({
             position: { lat: t.lat, lng: t.lng },
             map: this.gMap,
-            title: `Bus ${t.busNumber} (${t.routeCode})`,
+            title: `Bus ${t.busNumber} (${t.vehicleState || 'MOVING'}) • ${t.currentLocationLabel}`,
             label: { text: String(t.busNumber), color: '#fff', fontWeight: '700' },
           });
-          this.gMarkers.set(t.tripId, m);
+          this.gMarkers.set(k, m);
         }
       }
       return;
@@ -694,26 +790,29 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     for (const t of trips) {
       if (!t.lat || !t.lng) continue;
-      const bg = t.status === 'BREAKDOWN' ? '#dc2626' : '#007554';
-      const existing = this.markers.get(t.tripId);
+      const k = keyOf(t);
+      const bg = this.statePinColor(t);
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="admin-bus-pin" style="background:${bg}">${t.busNumber}</div>`,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+      });
+      const popupHtml = `<strong>Bus ${t.busNumber}</strong> (${t.vehicleState || 'MOVING'})<br/>${t.currentLocationLabel}<br/>Speed: ${t.speedKmh} km/h • Battery: ${t.batteryPct ?? 82}%`;
+      const existing = this.markers.get(k);
       if (existing) {
         existing.setLatLng([t.lat, t.lng]);
+        existing.setIcon(icon);
+        existing.setPopupContent(popupHtml);
       } else {
-        const icon = L.divIcon({
-          className: '',
-          html: `<div class="admin-bus-pin" style="background:${bg}">${t.busNumber}</div>`,
-          iconSize: [36, 36],
-          iconAnchor: [18, 18],
-        });
-        const m = L.marker([t.lat, t.lng], { icon })
-          .bindPopup(`<strong>Bus ${t.busNumber}</strong> (${t.routeCode})<br/>${t.currentLocationLabel}<br/>Speed: ${t.speedKmh} km/h`)
-          .addTo(this.map);
-        this.markers.set(t.tripId, m);
+        const m = L.marker([t.lat, t.lng], { icon }).bindPopup(popupHtml).addTo(this.map);
+        this.markers.set(k, m);
       }
     }
   }
 
   focusBus(t: any): void {
+    const k = t.busId || t.tripId;
     if (this.gMap && t.lat && t.lng) {
       this.gMap.panTo({ lat: t.lat, lng: t.lng });
       this.gMap.setZoom(14);
@@ -721,7 +820,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (this.map && t.lat && t.lng) {
       this.map.setView([t.lat, t.lng], 14);
-      this.markers.get(t.tripId)?.openPopup();
+      this.markers.get(k)?.openPopup();
     }
   }
 
@@ -789,6 +888,14 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     const status = b.status === 'ACTIVE' ? 'MAINTENANCE' : 'ACTIVE';
     this.api.updateBus(b.id, { status }).subscribe(() => {
       this.api.getBuses().subscribe((d) => this.buses.set(d));
+    });
+  }
+
+  updateBusTelemetryState(b: any, fleetStatus: string): void {
+    this.api.updateBus(b.id, { fleetStatus }).subscribe(() => {
+      this.showToast(`Bus ${b.bus_number} (${b.reg_no}) set to ${fleetStatus}`);
+      this.api.getBuses().subscribe((d) => this.buses.set(d));
+      this.loadDashboard();
     });
   }
 

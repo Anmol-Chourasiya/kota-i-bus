@@ -97,6 +97,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
 }
 .mock-bubble.orange { border: 1.8px solid #ea8a1a; }
 .mock-bubble.green { border: 1.6px solid #007554; }
+.mock-bubble.idle { border: 1.8px solid #d97706; background: #fffbeb; }
+.mock-bubble.charging { border: 1.8px solid #0284c7; background: #f0f9ff; }
+.mock-bubble.offline { border: 1.6px solid #64748b; background: #f8fafc; opacity: 0.92; }
 .mock-bubble::after {
   content: '';
   position: absolute;
@@ -169,6 +172,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
 .kb-pill-mint { background: #e6f7f1; color: #055c42; }
 .kb-pill-warn { background: #fef3c7; color: #92400e; }
 .kb-pill-danger { background: #fee2e2; color: #991b1b; }
+.kb-pill-info { background: #e0f2fe; color: #0369a1; }
+.kb-pill-slate { background: #f1f5f9; color: #475569; }
+.kb-pill-state-MOVING { background: #e6f7f1; color: #055c42; }
+.kb-pill-state-IDLE { background: #fef3c7; color: #92400e; }
+.kb-pill-state-CHARGING { background: #e0f2fe; color: #0369a1; }
+.kb-pill-state-OFFLINE { background: #f1f5f9; color: #475569; }
 .kb-pill-occ-LOW { background: #e6f7f1; color: #055c42; }
 .kb-pill-occ-MODERATE { background: #fef3c7; color: #92400e; }
 .kb-pill-occ-HIGH { background: #fee2e2; color: #991b1b; }

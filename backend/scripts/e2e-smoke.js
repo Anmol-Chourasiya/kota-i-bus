@@ -50,6 +50,44 @@ async function run() {
     assert.equal(home.success, true);
     assert.ok(home.data.nearbyStops.length >= 5);
     assert.ok(home.data.activeBusCount >= 4);
+    assert.ok(Array.isArray(home.data.fleetBuses) && home.data.fleetBuses.length >= 5, 'Expected fleetBuses in /home');
+
+    // 2b. New Fleet Telemetry, Timetable, Notifications & Journey Feedback APIs
+    const fleet = await fetch(`${BASE}/api/passenger/fleet`).then((r) => r.json());
+    assert.equal(fleet.success, true);
+    assert.ok(fleet.data.fleetBuses.length >= 5, 'Expected live fleet telemetry buses');
+    assert.ok(fleet.data.fleetCounts && typeof fleet.data.fleetCounts.total === 'number');
+
+    const timetable = await fetch(`${BASE}/api/passenger/routes/rt_101_up/timetable`).then((r) => r.json());
+    assert.equal(timetable.success, true);
+    assert.ok(timetable.data.stopTimetable?.length >= 4, 'Expected stop-wise timetable schedule');
+    assert.ok(timetable.data.departures?.length >= 10, 'Expected daily departures schedule');
+
+    const notifs = await fetch(`${BASE}/api/passenger/notifications?clientId=kota_guest`).then((r) => r.json());
+    assert.equal(notifs.success, true);
+    assert.ok(Array.isArray(notifs.data), 'Expected unified notifications array');
+
+    const complaints = await fetch(`${BASE}/api/passenger/complaints`).then((r) => r.json());
+    assert.equal(complaints.success, true);
+    assert.ok(Array.isArray(complaints.data));
+
+    const jfb = await fetch(`${BASE}/api/passenger/feedback/journey`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'kota_guest',
+        busNumber: '101',
+        routeId: 'rt_101_up',
+        boardingStopName: 'Talwandi Circle',
+        destinationStopName: 'Kota Railway Station',
+        durationMin: 24,
+        rating: 5,
+        tags: ['On Time', 'Clean AC'],
+        comment: 'Smooth electric bus ride!',
+      }),
+    }).then((r) => r.json());
+    assert.equal(jfb.success, true);
+    assert.equal(jfb.data.rating, 5);
 
     // 3. Journey Planner (Direct + Interchange)
     const direct = await fetch(`${BASE}/api/passenger/plan`, {

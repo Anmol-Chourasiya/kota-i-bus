@@ -2,15 +2,33 @@ import { Component, OnInit, effect, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonApp, IonRouterOutlet, IonToast, IonIcon } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { syncOutline } from 'ionicons/icons';
+import { syncOutline, cloudOfflineOutline } from 'ionicons/icons';
 import { SocketService } from './core/socket.service';
 import { LiveUpdateService } from './core/live-update.service';
+import { AppStateService } from './core/app-state.service';
+import { LangService } from './core/lang.service';
 
 @Component({
   selector: 'app-root',
   standalone: true,
   imports: [IonApp, IonRouterOutlet, IonToast, IonIcon],
   styles: [`
+    .offline-strip {
+      position: fixed;
+      top: env(safe-area-inset-top, 0px);
+      left: 0;
+      right: 0;
+      z-index: 10000;
+      background: #991b1b;
+      color: #ffffff;
+      padding: 6px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
     .ota-pill {
       position: fixed;
       bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
@@ -43,6 +61,13 @@ import { LiveUpdateService } from './core/live-update.service';
   `],
   template: `
     <ion-app>
+      @if (!appState.isOnline()) {
+        <div class="offline-strip" role="alert" aria-live="assertive">
+          <ion-icon name="cloud-offline-outline" aria-hidden="true"></ion-icon>
+          <span>{{ lang.t('No Internet Connection — Live bus updates paused', 'इंटरनेट बंद है — लाइव अपडेट रुके हैं') }}</span>
+        </div>
+      }
+
       @if (liveUpdate.applying()) {
         <div class="ota-pill" role="status" aria-live="polite">
           <ion-icon name="sync-outline" class="ota-spin" aria-hidden="true"></ion-icon>
@@ -70,13 +95,15 @@ export class AppComponent implements OnInit {
   private socket = inject(SocketService);
   private router = inject(Router);
   liveUpdate = inject(LiveUpdateService);
+  appState = inject(AppStateService);
+  lang = inject(LangService);
 
   toastOpen = false;
   toastMessage = '';
   toastButtons: any[] = [];
 
   constructor() {
-    addIcons({ syncOutline });
+    addIcons({ syncOutline, cloudOfflineOutline });
 
     effect(() => {
       const alert = this.socket.latestAlertToast();

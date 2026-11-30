@@ -35,9 +35,10 @@ function getFreshness(lastPingAt, manualOverrideNote) {
 
 function buildLiveTripSnapshot(tripId) {
   const trip = queryOne(
-    `SELECT t.*, b.bus_number, b.reg_no, b.bus_type, b.capacity,
+    `SELECT t.*, b.bus_number, b.reg_no, b.bus_type, b.capacity, b.battery_pct, b.depot_name,
             r.code AS route_code, r.name_en AS route_name_en, r.name_hi AS route_name_hi,
             r.color AS route_color, r.total_distance_m, r.pair_route_id, r.direction,
+            r.first_bus, r.last_bus, r.frequency_min, r.avg_duration_min,
             d.name AS driver_name, d.phone AS driver_phone
      FROM trips t
      JOIN buses b ON b.id = t.bus_id
@@ -124,6 +125,14 @@ function buildLiveTripSnapshot(tripId) {
   else if (delayMin >= 8) busStatusLabel = `Running ${delayMin} min late`;
   else if (delayMin >= 4) busStatusLabel = `Slight Delay (+${delayMin}m)`;
 
+  const roundedSpeed = Math.round(trip.speed_kmh || 0);
+  let vehicleState = 'MOVING';
+  if (freshness.state === 'OFFLINE') {
+    vehicleState = 'OFFLINE';
+  } else if (trip.status === 'PAUSED' || trip.status === 'BREAKDOWN' || roundedSpeed <= 2) {
+    vehicleState = 'IDLE';
+  }
+
   return {
     tripId: trip.id,
     busId: trip.bus_id,
@@ -131,6 +140,9 @@ function buildLiveTripSnapshot(tripId) {
     regNo: trip.reg_no,
     busType: trip.bus_type,
     capacity: trip.capacity,
+    batteryPct: trip.battery_pct ?? 82,
+    depotName: trip.depot_name || 'Kota EV Depot',
+    vehicleState,
     routeId: trip.route_id,
     routeCode: trip.route_code,
     direction: trip.direction,
@@ -138,6 +150,10 @@ function buildLiveTripSnapshot(tripId) {
     routeNameEn: trip.route_name_en,
     routeNameHi: trip.route_name_hi,
     routeColor: trip.route_color,
+    firstBus: trip.first_bus || '06:00',
+    lastBus: trip.last_bus || '22:00',
+    frequencyMin: trip.frequency_min || 15,
+    avgDurationMin: trip.avg_duration_min || 28,
     originName: originStop?.nameEn || '',
     destinationName: finalStop?.nameEn || '',
     status: trip.status,
@@ -151,7 +167,7 @@ function buildLiveTripSnapshot(tripId) {
     lat: trip.current_lat,
     lng: trip.current_lng,
     bearing: Math.round(trip.bearing || 0),
-    speedKmh: Math.round(trip.speed_kmh || 0),
+    speedKmh: roundedSpeed,
     distanceAlongM: Math.round(trip.distance_along_m || 0),
     totalDistanceM: trip.total_distance_m,
     progressPct: trip.total_distance_m > 0 ? Math.min(100, Math.round(((trip.distance_along_m || 0) / trip.total_distance_m) * 100)) : 0,
@@ -316,9 +332,13 @@ function broadcastTripSnapshot(io, snapshot) {
     busNumber: snapshot.busNumber,
     regNo: snapshot.regNo,
     busType: snapshot.busType,
+    batteryPct: snapshot.batteryPct,
+    vehicleState: snapshot.vehicleState,
+    depotName: snapshot.depotName,
     routeId: snapshot.routeId,
     routeCode: snapshot.routeCode,
     routeNameEn: snapshot.routeNameEn,
+    routeNameHi: snapshot.routeNameHi,
     routeColor: snapshot.routeColor,
     lat: snapshot.lat,
     lng: snapshot.lng,
@@ -549,10 +569,207 @@ function getNearbyStopsWithArrivals(lat, lng, radiusM = 3500) {
   return within.length > 0 ? within.slice(0, 8) : enriched.slice(0, 6);
 }
 
+// Unified All-Fleet Telemetry (Moving / Idle / Charging / Offline) — swap-ready adapter for live GPS feeds
+function getFleetOverview() {
+  const activeTrips = getAllActiveTripSnapshots();
+  const activeByBusId = new Map(activeTrips.map((t) => [t.busId, t]));
+  const routesById = new Map(queryAll('SELECT * FROM routes').map((r) => [r.id, r]));
+  const allBuses = queryAll('SELECT * FROM buses ORDER BY bus_number ASC, reg_no ASC');
+
+  const fleetBuses = allBuses.map((b) => {
+    const live = activeByBusId.get(b.id);
+    if (live) {
+      return {
+        tripId: live.tripId,
+        busId: live.busId,
+        busNumber: live.busNumber,
+        regNo: live.regNo,
+        busType: live.busType,
+        capacity: live.capacity,
+        batteryPct: live.batteryPct ?? b.battery_pct ?? 82,
+        vehicleState: live.vehicleState,
+        routeId: live.routeId,
+        routeCode: live.routeCode,
+        routeNameEn: live.routeNameEn,
+        routeNameHi: live.routeNameHi,
+        routeColor: live.routeColor,
+        lat: live.lat,
+        lng: live.lng,
+        bearing: live.bearing,
+        speedKmh: live.speedKmh,
+        freshness: live.freshness,
+        status: live.status,
+        busStatusLabel: live.busStatusLabel,
+        occupancy: live.occupancy,
+        delayMinutes: live.delayMinutes,
+        currentLocationLabel: live.currentLocationLabel,
+        nextStop: live.nextStop,
+        progressPct: live.progressPct,
+        depotName: b.depot_name || 'Kota EV Depot',
+        lastUpdatedAt: live.lastPingAt || new Date().toISOString(),
+        source: live.source,
+        driverName: live.driverName,
+        isLiveTrip: true,
+      };
+    }
+
+    const defRoute = b.default_route_id ? routesById.get(b.default_route_id) : null;
+    const state = ['MOVING', 'IDLE', 'CHARGING', 'OFFLINE'].includes(b.fleet_status)
+      ? b.fleet_status
+      : (b.status === 'MAINTENANCE' ? 'OFFLINE' : 'IDLE');
+
+    const statusLabelMap = {
+      MOVING: 'In Service',
+      IDLE: 'Halted / Idle',
+      CHARGING: `Charging (${b.battery_pct ?? 60}%)`,
+      OFFLINE: 'GPS Offline',
+    };
+
+    return {
+      tripId: null,
+      busId: b.id,
+      busNumber: b.bus_number,
+      regNo: b.reg_no,
+      busType: b.bus_type,
+      capacity: b.capacity,
+      batteryPct: b.battery_pct ?? 60,
+      vehicleState: state,
+      routeId: defRoute?.id || null,
+      routeCode: defRoute?.code || `${b.bus_number}-DEPOT`,
+      routeNameEn: defRoute?.name_en || (b.depot_name || 'Kota City Bus Depot'),
+      routeNameHi: defRoute?.name_hi || 'कोटा सिटी बस डिपो',
+      routeColor: defRoute?.color || '#007554',
+      lat: b.last_lat || 25.1868,
+      lng: b.last_lng || 75.8435,
+      bearing: 0,
+      speedKmh: 0,
+      freshness: state === 'OFFLINE' ? 'OFFLINE' : 'LIVE',
+      status: b.status,
+      busStatusLabel: statusLabelMap[state],
+      occupancy: 'LOW',
+      delayMinutes: 0,
+      currentLocationLabel: b.last_location_label || b.depot_name || 'Kota EV Depot',
+      nextStop: null,
+      progressPct: 0,
+      depotName: b.depot_name || 'Kota EV Depot',
+      lastUpdatedAt: b.last_updated_at || new Date().toISOString(),
+      source: 'TELEMETRY',
+      driverName: 'Depot Assignment',
+      isLiveTrip: false,
+    };
+  });
+
+  const fleetCounts = {
+    total: fleetBuses.length,
+    moving: fleetBuses.filter((b) => b.vehicleState === 'MOVING').length,
+    idle: fleetBuses.filter((b) => b.vehicleState === 'IDLE').length,
+    charging: fleetBuses.filter((b) => b.vehicleState === 'CHARGING').length,
+    offline: fleetBuses.filter((b) => b.vehicleState === 'OFFLINE').length,
+  };
+
+  return { fleetBuses, fleetCounts, updatedAt: new Date().toISOString() };
+}
+
+function parseHmToMinutes(hm) {
+  const [h, m] = String(hm || '06:00').split(':').map((x) => parseInt(x, 10) || 0);
+  return h * 60 + m;
+}
+
+function formatMinutesToHm(totalMin) {
+  const normalized = ((totalMin % 1440) + 1440) % 1440;
+  const h = Math.floor(normalized / 60);
+  const m = normalized % 60;
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return {
+    time24: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+    time12: `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`,
+  };
+}
+
+function buildRouteTimetable(routeId) {
+  const route = getRouteWithStops(routeId);
+  if (!route) return null;
+
+  const startMin = parseHmToMinutes(route.first_bus || '06:00');
+  const endMin = parseHmToMinutes(route.last_bus || '22:00');
+  const freq = Math.max(5, Number(route.frequency_min) || 15);
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+
+  const departures = [];
+  let nextIdx = -1;
+  for (let m = startMin; m <= endMin; m += freq) {
+    const f = formatMinutesToHm(m);
+    const period = m < 720 ? 'MORNING' : m < 1020 ? 'AFTERNOON' : 'EVENING';
+    const isPast = m < nowMin;
+    if (!isPast && nextIdx === -1) nextIdx = departures.length;
+    departures.push({
+      minutesFromMidnight: m,
+      time24: f.time24,
+      time12: f.time12,
+      period,
+      isPast,
+      isNext: false,
+    });
+  }
+  if (nextIdx >= 0 && departures[nextIdx]) {
+    departures[nextIdx].isNext = true;
+  } else if (departures.length > 0) {
+    departures[0].isNext = true;
+    nextIdx = 0;
+  }
+
+  const upcomingBase = departures.slice(nextIdx, nextIdx + 4);
+  const stopTimetable = route.stops.map((s) => {
+    const offset = Number(s.expected_offset_min) || 0;
+    const firstAtStop = formatMinutesToHm(startMin + offset).time12;
+    const lastAtStop = formatMinutesToHm(endMin + offset).time12;
+    const nextTimes = upcomingBase.map((dep) => formatMinutesToHm(dep.minutesFromMidnight + offset).time12);
+    return {
+      stopId: s.id,
+      code: s.code,
+      nameEn: s.name_en,
+      nameHi: s.name_hi,
+      area: s.area,
+      sequence: s.stop_sequence,
+      offsetMin: offset,
+      firstBusAtStop: firstAtStop,
+      lastBusAtStop: lastAtStop,
+      nextTimes,
+    };
+  });
+
+  return {
+    route: {
+      id: route.id,
+      code: route.code,
+      busNumber: route.bus_number,
+      direction: route.direction,
+      pairRouteId: route.pair_route_id,
+      nameEn: route.name_en,
+      nameHi: route.name_hi,
+      color: route.color,
+      firstBus: formatMinutesToHm(startMin).time12,
+      lastBus: formatMinutesToHm(endMin).time12,
+      firstBus24: route.first_bus || '06:00',
+      lastBus24: route.last_bus || '22:00',
+      frequencyMin: freq,
+      avgDurationMin: route.avg_duration_min || 28,
+      totalTripsPerDay: departures.length,
+    },
+    nextDeparture: departures[nextIdx] || departures[0] || null,
+    departures,
+    stopTimetable,
+  };
+}
+
 module.exports = {
   getRouteWithStops,
   buildLiveTripSnapshot,
   getAllActiveTripSnapshots,
+  getFleetOverview,
+  buildRouteTimetable,
   startNewTrip,
   updateTripPosition,
   broadcastTripSnapshot,

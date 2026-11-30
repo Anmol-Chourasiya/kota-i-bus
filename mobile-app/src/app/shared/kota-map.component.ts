@@ -14,15 +14,18 @@ import {
 import { CommonModule } from '@angular/common';
 import * as L from 'leaflet';
 import { GoogleMapsService } from '../core/google-maps.service';
+import { VehicleState } from '../core/models';
 
 export interface MapBusPin {
   tripId: string;
+  busId?: string;
   busNumber: string;
   lat: number;
   lng: number;
-  subtitle: string;       // e.g., "8 min" or "Live"
-  highlight?: boolean;    // Amber orange highlight (Bus 101) vs Emerald green
+  subtitle: string;       // e.g., "8 min", "Live", "Idle", "Chg 72%", "Offline"
+  highlight?: boolean;    // Amber orange highlight (Bus 101) vs state color
   color?: string;
+  vehicleState?: VehicleState;
 }
 
 export interface MapStopPin {
@@ -57,6 +60,11 @@ const GOOGLE_CLEAN_TRANSIT_STYLE = [
       background: #e6f2ed;
       box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
     }
+    .map-shell.flat {
+      border-radius: 0;
+      border: none;
+      box-shadow: none;
+    }
     .map-canvas {
       width: 100%;
       height: 100%;
@@ -83,7 +91,7 @@ const GOOGLE_CLEAN_TRANSIT_STYLE = [
       left: 8px;
       bottom: 8px;
       z-index: 450;
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(255, 255, 255, 0.90);
       border: 1px solid #dbe7e3;
       border-radius: 999px;
       padding: 2px 8px;
@@ -93,7 +101,7 @@ const GOOGLE_CLEAN_TRANSIT_STYLE = [
     }
   `],
   template: `
-    <div class="map-shell" [style.height.px]="height">
+    <div class="map-shell" [class.flat]="flat" [style.height]="heightCss || (height + 'px')">
       <div #canvas class="map-canvas"></div>
       <span class="provider-chip" *ngIf="mode() === 'google'">Google Maps Live</span>
       <button type="button" class="recenter-btn pressable" (click)="recenter()" aria-label="Recenter map on Kota route">
@@ -109,6 +117,8 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   @ViewChild('canvas') canvasEl!: ElementRef<HTMLDivElement>;
 
   @Input() height = 225;
+  @Input() heightCss = '';
+  @Input() flat = false;
   @Input() centerLat = 25.174;
   @Input() centerLng = 75.854;
   @Input() zoom = 12;
@@ -151,6 +161,7 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     }
     this.ready = true;
     this.syncAll();
+    setTimeout(() => this.lMap?.invalidateSize(), 180);
   }
 
   ngOnChanges(): void {
@@ -185,22 +196,46 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     }
   }
 
-  private buildBusBubbleHtml(bus: MapBusPin): string {
+  private getStateVisual(bus: MapBusPin): { ring: string; cls: string; subColor: string; dotIcon: string; bubbleIcon: string } {
+    const st = bus.vehicleState || 'MOVING';
+    if (st === 'CHARGING') {
+      const ring = '#0284c7';
+      const boltSmall = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${ring}" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z"/></svg>`;
+      const boltDot = `<svg width="13" height="13" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z"/></svg>`;
+      return { ring, cls: 'charging', subColor: '#0369a1', dotIcon: boltDot, bubbleIcon: boltSmall };
+    }
+    if (st === 'IDLE') {
+      const ring = '#d97706';
+      const pauseSmall = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${ring}" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1.5"/><rect x="14" y="4" width="4" height="16" rx="1.5"/></svg>`;
+      const pauseDot = `<svg width="12" height="12" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1.5"/><rect x="14" y="4" width="4" height="16" rx="1.5"/></svg>`;
+      return { ring, cls: 'idle', subColor: '#92400e', dotIcon: pauseDot, bubbleIcon: pauseSmall };
+    }
+    if (st === 'OFFLINE') {
+      const ring = '#64748b';
+      const offSmall = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${ring}" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M7 7l10 10"/></svg>`;
+      const offDot = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
+      return { ring, cls: 'offline', subColor: '#475569', dotIcon: offDot, bubbleIcon: offSmall };
+    }
     const isOrange = Boolean(bus.highlight);
     const ring = isOrange ? '#ea8a1a' : '#007554';
     const subColor = bus.subtitle.toLowerCase() === 'live' ? '#007554' : '#334155';
     const busSvgSmall = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${ring}" aria-hidden="true"><rect x="4" y="3" width="16" height="14" rx="3"/><rect x="6.5" y="6" width="11" height="5" rx="1" fill="#fff"/><circle cx="8" cy="14" r="1.3" fill="#fff"/><circle cx="16" cy="14" r="1.3" fill="#fff"/></svg>`;
     const busSvgDot = `<svg width="14" height="14" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true"><rect x="4" y="3" width="16" height="14" rx="3"/><rect x="6.5" y="6" width="11" height="5" rx="1" fill="${ring}"/><circle cx="8" cy="14" r="1.3" fill="${ring}"/><circle cx="16" cy="14" r="1.3" fill="${ring}"/></svg>`;
+    return { ring, cls: isOrange ? 'orange' : 'green', subColor, dotIcon: busSvgDot, bubbleIcon: busSvgSmall };
+  }
+
+  private buildBusBubbleHtml(bus: MapBusPin): string {
+    const v = this.getStateVisual(bus);
     return `
       <div class="mock-bus-wrap">
-        <div class="mock-bubble ${isOrange ? 'orange' : 'green'}">
-          <span class="mock-b-ico">${busSvgSmall}</span>
+        <div class="mock-bubble ${v.cls}">
+          <span class="mock-b-ico">${v.bubbleIcon}</span>
           <span class="mock-b-txt">
             <strong>Bus ${bus.busNumber}</strong>
-            <small style="color:${subColor}">${bus.subtitle}</small>
+            <small style="color:${v.subColor}">${bus.subtitle}</small>
           </span>
         </div>
-        <div class="mock-bus-dot" style="background:${ring}">${busSvgDot}</div>
+        <div class="mock-bus-dot" style="background:${v.ring}">${v.dotIcon}</div>
       </div>
     `;
   }
@@ -209,9 +244,10 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     return `<div class="mock-dest-pin" aria-hidden="true"><svg width="24" height="28" viewBox="0 0 24 28" fill="none"><path d="M12 0C5.4 0 0 5.3 0 11.9C0 20.3 12 28 12 28C12 28 24 20.3 24 11.9C24 5.3 18.6 0 12 0Z" fill="#DC2626"/><circle cx="12" cy="11.5" r="4.5" fill="#FFFFFF"/></svg></div>`;
   }
 
-  // =========================================================
-  // ENGINE 1: GOOGLE MAPS JAVASCRIPT API
-  // =========================================================
+  private pinKey(b: MapBusPin): string {
+    return b.tripId || b.busId || `${b.busNumber}_${b.lat}_${b.lng}`;
+  }
+
   private initGoogleMap(): void {
     const gm = window.google.maps;
     this.gMap = new gm.Map(this.canvasEl.nativeElement, {
@@ -286,9 +322,6 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     }
   }
 
-  // =========================================================
-  // ENGINE 2: SEAMLESS LEAFLET FALLBACK (WHEN API KEY BLANK)
-  // =========================================================
   private initLeafletMap(): void {
     this.lMap = L.map(this.canvasEl.nativeElement, {
       center: [this.centerLat, this.centerLng],
@@ -312,7 +345,6 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     if (!this.gMap) return;
     const gm = window.google.maps;
 
-    // Polylines
     this.gPolylines.forEach((p) => p.setMap(null));
     this.gPolylines = [];
     const bounds = new gm.LatLngBounds();
@@ -338,7 +370,6 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       this.gMap.fitBounds(bounds, 34);
     }
 
-    // Stops
     this.gStopOverlays.forEach((o) => o.setMap(null));
     this.gStopOverlays = [];
     for (const s of this.stops) {
@@ -349,7 +380,6 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       this.gStopOverlays.push(ov);
     }
 
-    // User location dot
     if (this.userLocation) {
       if (this.gUserOverlay) {
         this.gUserOverlay.updatePosition(this.userLocation.lat, this.userLocation.lng);
@@ -364,8 +394,7 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       }
     }
 
-    // Buses
-    const activeIds = new Set(this.buses.map((b) => b.tripId));
+    const activeIds = new Set(this.buses.map((b) => this.pinKey(b)));
     for (const [id, ov] of this.gBusOverlays.entries()) {
       if (!activeIds.has(id)) {
         ov.setMap(null);
@@ -374,13 +403,20 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     }
     for (const b of this.buses) {
       if (!b.lat || !b.lng) continue;
+      const key = this.pinKey(b);
       const html = this.buildBusBubbleHtml(b);
-      const existing = this.gBusOverlays.get(b.tripId);
+      const existing = this.gBusOverlays.get(key);
       if (existing) {
         existing.updatePosition(b.lat, b.lng, html);
       } else {
-        const ov = this.createGoogleHtmlOverlay(b.lat, b.lng, html, () => this.busClick.emit(b.tripId), b.highlight ? 600 : 400);
-        this.gBusOverlays.set(b.tripId, ov);
+        const ov = this.createGoogleHtmlOverlay(
+          b.lat,
+          b.lng,
+          html,
+          () => this.busClick.emit(b.tripId || b.busId || b.busNumber),
+          b.highlight ? 600 : 400
+        );
+        this.gBusOverlays.set(key, ov);
       }
     }
   }
@@ -388,7 +424,6 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   private syncLeaflet(): void {
     if (!this.lMap || !this.lRouteLayer || !this.lStopLayer) return;
 
-    // Polylines
     this.lRouteLayer.clearLayers();
     let fitLine: L.Polyline | null = null;
     for (const pl of this.polylines) {
@@ -404,7 +439,6 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       this.lMap.fitBounds(fitLine.getBounds(), { padding: [30, 30] });
     }
 
-    // Stops
     this.lStopLayer.clearLayers();
     for (const s of this.stops) {
       const html = s.isDestination
@@ -422,7 +456,6 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
         .addTo(this.lStopLayer);
     }
 
-    // User dot
     if (this.userLocation) {
       if (this.lUserMarker) {
         this.lUserMarker.setLatLng([this.userLocation.lat, this.userLocation.lng]);
@@ -432,8 +465,7 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       }
     }
 
-    // Buses with Mockup Speech Bubbles
-    const activeIds = new Set(this.buses.map((b) => b.tripId));
+    const activeIds = new Set(this.buses.map((b) => this.pinKey(b)));
     for (const [id, m] of this.lBusMarkers.entries()) {
       if (!activeIds.has(id)) {
         m.remove();
@@ -442,17 +474,18 @@ export class KotaMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     }
     for (const b of this.buses) {
       if (!b.lat || !b.lng) continue;
+      const key = this.pinKey(b);
       const html = this.buildBusBubbleHtml(b);
-      const existing = this.lBusMarkers.get(b.tripId);
-      const icon = L.divIcon({ className: '', html, iconSize: [108, 66], iconAnchor: [54, 56] });
+      const existing = this.lBusMarkers.get(key);
+      const icon = L.divIcon({ className: '', html, iconSize: [112, 68], iconAnchor: [56, 58] });
       if (existing) {
         existing.setLatLng([b.lat, b.lng]);
         existing.setIcon(icon);
       } else {
         const m = L.marker([b.lat, b.lng], { icon, zIndexOffset: b.highlight ? 1000 : 700 })
-          .on('click', () => this.busClick.emit(b.tripId))
+          .on('click', () => this.busClick.emit(b.tripId || b.busId || b.busNumber))
           .addTo(this.lMap);
-        this.lBusMarkers.set(b.tripId, m);
+        this.lBusMarkers.set(key, m);
       }
     }
   }

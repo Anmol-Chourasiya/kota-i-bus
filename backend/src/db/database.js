@@ -200,7 +200,37 @@ function initSchema() {
       code TEXT NOT NULL,
       expires_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS journey_feedback (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      trip_id TEXT,
+      bus_number TEXT,
+      route_id TEXT,
+      boarding_stop_name TEXT,
+      destination_stop_name TEXT,
+      duration_min INTEGER DEFAULT 0,
+      rating INTEGER NOT NULL,
+      tags TEXT DEFAULT '',
+      comment TEXT DEFAULT '',
+      created_at TEXT NOT NULL
+    );
   `);
+
+  // Non-destructive column migrations for live fleet telemetry (Moving / Idle / Charging / Offline)
+  const busCols = new Set(queryAll('PRAGMA table_info(buses)').map((c) => c.name));
+  const addBusCol = (colName, colDef) => {
+    if (!busCols.has(colName)) {
+      db.exec(`ALTER TABLE buses ADD COLUMN ${colName} ${colDef}`);
+    }
+  };
+  addBusCol('fleet_status', `TEXT NOT NULL DEFAULT 'MOVING'`);
+  addBusCol('battery_pct', `INTEGER NOT NULL DEFAULT 84`);
+  addBusCol('last_lat', `REAL`);
+  addBusCol('last_lng', `REAL`);
+  addBusCol('last_location_label', `TEXT NOT NULL DEFAULT 'Kota EV Depot'`);
+  addBusCol('depot_name', `TEXT DEFAULT ''`);
+  addBusCol('last_updated_at', `TEXT`);
 }
 
 function queryAll(sql, params = []) {
