@@ -6,6 +6,11 @@ backend/data/*.sqlite
 backend/data/*.sqlite-wal
 backend/data/*.sqlite-shm
 backend/ota-bundles/*.zip
+**/android/app/build/
+**/android/.gradle/
+**/android/build/
+**/android/local.properties
+releases/
 .env
 *.log
 .DS_Store

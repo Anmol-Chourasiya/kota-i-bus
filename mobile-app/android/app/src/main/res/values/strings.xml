@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Kota Live Bus</string>
+    <string name="title_activity_main">Kota Live Bus</string>
+    <string name="package_name">in.kotaibus.tracker</string>
+    <string name="custom_url_scheme">in.kotaibus.tracker</string>
+</resources>

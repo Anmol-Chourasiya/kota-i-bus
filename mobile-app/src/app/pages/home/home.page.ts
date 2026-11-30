@@ -28,6 +28,7 @@ import {
   flashOutline,
 } from 'ionicons/icons';
 import { ApiService } from '../../core/api.service';
+import { getApiBaseUrl } from '../../core/api-config';
 import { SocketService } from '../../core/socket.service';
 import { LangService } from '../../core/lang.service';
 import { HomePayload, LiveBusSummary } from '../../core/models';
@@ -561,7 +562,7 @@ export class HomePage implements OnInit, OnDestroy {
   }
 
   private loadRoutesPreview(): void {
-    fetch('/api/passenger/routes')
+    fetch(`${getApiBaseUrl()}/api/passenger/routes`)
       .then((r) => r.json())
       .then((res) => {
         const upRoutes = (res.data || []).filter((r: any) => r.direction === 'UP');

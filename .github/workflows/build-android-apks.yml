@@ -1,0 +1,95 @@
+name: Build KotaBus Android APKs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile-app/**'
+      - 'driver-app/**'
+      - '.github/workflows/build-android-apks.yml'
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'Cloud Backend URL for APKs (leave default for Render)'
+        required: false
+        default: 'https://kota-live-bus-tracker.onrender.com'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Optional Custom Backend URL Override
+        if: ${{ github.event.inputs.api_url != '' }}
+        run: |
+          sed -i "s|https://kota-live-bus-tracker.onrender.com|${{ github.event.inputs.api_url }}|g" mobile-app/src/app/core/api-config.ts
+          sed -i "s|https://kota-live-bus-tracker.onrender.com|${{ github.event.inputs.api_url }}|g" driver-app/src/app/app.component.ts
+
+      - name: Build Student App APK (KotaBus-Student.apk)
+        working-directory: mobile-app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:android
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Build Driver App APK (KotaBus-Driver.apk)
+        working-directory: driver-app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:android
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Collect Shareable APKs
+        run: |
+          mkdir -p releases
+          cp mobile-app/android/app/build/outputs/apk/debug/app-debug.apk releases/KotaBus-Student.apk
+          cp driver-app/android/app/build/outputs/apk/debug/app-debug.apk releases/KotaBus-Driver.apk
+          ls -lh releases/
+
+      - name: Upload APK Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kota-bus-android-apks
+          path: releases/*.apk
+
+      - name: Publish Direct Download GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: KotaBus Android APKs (Student & Driver)
+          body: |
+            Ready-to-install Android APKs for **Kota Live Bus Tracker POC**:
+            - **KotaBus-Student.apk** (`in.kotaibus.tracker`) — Student & Passenger Live Bus App
+            - **KotaBus-Driver.apk** (`in.kotaibus.driver`) — Separate Electric Bus Driver App (Demo Login: `9829000101` / PIN `1234`)
+
+            Backend URL: `https://kota-live-bus-tracker.onrender.com`
+            Includes self-hosted **Live OTA Updates** via `@capgo/capacitor-updater`!
+          files: |
+            releases/KotaBus-Student.apk
+            releases/KotaBus-Driver.apk
+          make_latest: true

@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
 import { HomePayload, KotaStop, LiveTripSnapshot } from './models';
+import { getApiBaseUrl } from './api-config';
 
 interface ApiEnvelope<T> {
   success: boolean;
@@ -14,6 +15,10 @@ export class ApiService {
   private http = inject(HttpClient);
   private readonly clientKey = 'kota_ibus_client_id';
 
+  private url(path: string): string {
+    return `${getApiBaseUrl()}${path}`;
+  }
+
   getClientId(): string {
     let id = localStorage.getItem(this.clientKey);
     if (!id) {
@@ -25,43 +30,43 @@ export class ApiService {
 
   getHome(lat = 25.1536, lng = 75.8475): Observable<HomePayload> {
     return this.http
-      .get<ApiEnvelope<HomePayload>>(`/api/passenger/home?lat=${lat}&lng=${lng}`)
+      .get<ApiEnvelope<HomePayload>>(this.url(`/api/passenger/home?lat=${lat}&lng=${lng}`))
       .pipe(map((r) => r.data));
   }
 
   getStops(q = ''): Observable<KotaStop[]> {
     return this.http
-      .get<ApiEnvelope<KotaStop[]>>(`/api/passenger/stops?q=${encodeURIComponent(q)}`)
+      .get<ApiEnvelope<KotaStop[]>>(this.url(`/api/passenger/stops?q=${encodeURIComponent(q)}`))
       .pipe(map((r) => r.data));
   }
 
   getStopBoard(stopId: string): Observable<any> {
     return this.http
-      .get<ApiEnvelope<any>>(`/api/passenger/stops/${stopId}/board`)
+      .get<ApiEnvelope<any>>(this.url(`/api/passenger/stops/${stopId}/board`))
       .pipe(map((r) => r.data));
   }
 
   planJourney(fromStopId: string, toStopId: string): Observable<any> {
     return this.http
-      .post<ApiEnvelope<any>>('/api/passenger/plan', { fromStopId, toStopId })
+      .post<ApiEnvelope<any>>(this.url('/api/passenger/plan'), { fromStopId, toStopId })
       .pipe(map((r) => r.data));
   }
 
   getTripLive(tripId: string): Observable<LiveTripSnapshot> {
     return this.http
-      .get<ApiEnvelope<LiveTripSnapshot>>(`/api/passenger/trips/${tripId}/live`)
+      .get<ApiEnvelope<LiveTripSnapshot>>(this.url(`/api/passenger/trips/${tripId}/live`))
       .pipe(map((r) => r.data));
   }
 
   getFavorites(): Observable<any[]> {
     return this.http
-      .get<ApiEnvelope<any[]>>(`/api/passenger/favorites?clientId=${this.getClientId()}`)
+      .get<ApiEnvelope<any[]>>(this.url(`/api/passenger/favorites?clientId=${this.getClientId()}`))
       .pipe(map((r) => r.data));
   }
 
   addFavorite(favType: 'STOP' | 'ROUTE', refId: string, label: string): Observable<any> {
     return this.http
-      .post<ApiEnvelope<any>>('/api/passenger/favorites', {
+      .post<ApiEnvelope<any>>(this.url('/api/passenger/favorites'), {
         clientId: this.getClientId(),
         favType,
         refId,
@@ -71,18 +76,18 @@ export class ApiService {
   }
 
   deleteFavorite(id: string): Observable<any> {
-    return this.http.delete(`/api/passenger/favorites/${id}`);
+    return this.http.delete(this.url(`/api/passenger/favorites/${id}`));
   }
 
   getArrivalAlerts(): Observable<any[]> {
     return this.http
-      .get<ApiEnvelope<any[]>>(`/api/passenger/alerts/arrival?clientId=${this.getClientId()}`)
+      .get<ApiEnvelope<any[]>>(this.url(`/api/passenger/alerts/arrival?clientId=${this.getClientId()}`))
       .pipe(map((r) => r.data));
   }
 
   createArrivalAlert(payload: { tripId?: string; routeId: string; stopId: string; leadMinutes: number }): Observable<any> {
     return this.http
-      .post<ApiEnvelope<any>>('/api/passenger/alerts/arrival', {
+      .post<ApiEnvelope<any>>(this.url('/api/passenger/alerts/arrival'), {
         clientId: this.getClientId(),
         ...payload,
       })
@@ -90,7 +95,7 @@ export class ApiService {
   }
 
   deleteArrivalAlert(id: string): Observable<any> {
-    return this.http.delete(`/api/passenger/alerts/arrival/${id}`);
+    return this.http.delete(this.url(`/api/passenger/alerts/arrival/${id}`));
   }
 
   submitComplaint(payload: {
@@ -102,7 +107,7 @@ export class ApiService {
     passengerName?: string;
   }): Observable<any> {
     return this.http
-      .post<ApiEnvelope<any>>('/api/passenger/complaints', payload)
+      .post<ApiEnvelope<any>>(this.url('/api/passenger/complaints'), payload)
       .pipe(map((r) => r.data));
   }
 }

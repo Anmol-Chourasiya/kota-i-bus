@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
+import { getApiBaseUrl } from './api-config';
 
 declare global {
   interface Window {
@@ -21,7 +22,7 @@ export class GoogleMapsService {
 
     this.loadPromise = (async () => {
       try {
-        const res: any = await firstValueFrom(this.http.get('/api/config'));
+        const res: any = await firstValueFrom(this.http.get(`${getApiBaseUrl()}/api/config`));
         const key = (res?.data?.googleMapsApiKey || '').trim();
         if (!key) {
           this.provider.set('fallback');

@@ -3,7 +3,19 @@
   "appName": "Kota Live Bus",
   "webDir": "www/browser",
   "server": {
-    "androidScheme": "http",
-    "cleartext": true
+    "androidScheme": "https",
+    "cleartext": true,
+    "allowNavigation": [
+      "kota-live-bus-tracker.onrender.com",
+      "*.onrender.com",
+      "*.googleapis.com",
+      "*.gstatic.com",
+      "*.basemaps.cartocdn.com"
+    ]
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false
+    }
   }
 }

@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { io, Socket } from 'socket.io-client';
 import { ApiService } from './api.service';
+import { getApiBaseUrl } from './api-config';
 import { LiveBusSummary, LiveTripSnapshot } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -14,7 +15,8 @@ export class SocketService {
   readonly latestAlertToast = signal<{ message: string; tripId?: string } | null>(null);
 
   constructor() {
-    this.socket = io({
+    const base = getApiBaseUrl();
+    this.socket = io(base || undefined, {
       path: '/socket.io',
       query: { clientId: this.api.getClientId() },
       transports: ['websocket', 'polling'],

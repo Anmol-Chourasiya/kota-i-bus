@@ -5,6 +5,8 @@ driver-app/node_modules
 admin-portal/node_modules
 mobile-app/www
 driver-app/www
+mobile-app/android
+driver-app/android
 admin-portal/dist
 .angular
 backend/data/*.sqlite*

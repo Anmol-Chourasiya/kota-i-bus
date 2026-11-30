@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { SocketService } from './socket.service';
+import { getApiBaseUrl } from './api-config';
 
 export interface OtaUpdateInfo {
   appName: string;
@@ -49,7 +50,7 @@ export class LiveUpdateService {
       const storedHash = localStorage.getItem(this.hashKey) || '';
       const res: any = await firstValueFrom(
         this.http.get(
-          `/api/ota/check?app=passenger&version=${encodeURIComponent(this.currentVersion)}&buildHash=${encodeURIComponent(storedHash)}`
+          `${getApiBaseUrl()}/api/ota/check?app=passenger&version=${encodeURIComponent(this.currentVersion)}&buildHash=${encodeURIComponent(storedHash)}`
         )
       );
       const data = res?.data;

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, ElementRef, ViewChild, i
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { Capacitor } from '@capacitor/core';
 import { firstValueFrom } from 'rxjs';
 import * as L from 'leaflet';
 import { IonApp, IonContent, IonToast, IonIcon } from '@ionic/angular/standalone';
@@ -272,6 +273,13 @@ declare global {
 export class AppComponent implements OnDestroy {
   @ViewChild('driverMap') mapEl?: ElementRef<HTMLDivElement>;
   private http = inject(HttpClient);
+  private readonly defaultCloudApi = 'https://kota-live-bus-tracker.onrender.com';
+
+  private api(path: string): string {
+    const override = localStorage.getItem('kota_api_base');
+    if (override && override.trim()) return `${override.trim().replace(/\/$/, '')}${path}`;
+    return `${Capacitor.isNativePlatform() ? this.defaultCloudApi : ''}${path}`;
+  }
 
   lang = signal<'en' | 'hi'>('en');
   phone = '9829000101';
@@ -324,7 +332,7 @@ export class AppComponent implements OnDestroy {
       const hashKey = 'kota_driver_build_hash';
       const storedHash = localStorage.getItem(hashKey) || '';
       const res: any = await firstValueFrom(
-        this.http.get(`/api/ota/check?app=driver&version=1.0.0&buildHash=${encodeURIComponent(storedHash)}`)
+        this.http.get(this.api(`/api/ota/check?app=driver&version=1.0.0&buildHash=${encodeURIComponent(storedHash)}`))
       );
       const data = res?.data;
       if (!data) return;
@@ -354,7 +362,7 @@ export class AppComponent implements OnDestroy {
 
   private async detectGoogleMaps(): Promise<void> {
     try {
-      const cfg: any = await firstValueFrom(this.http.get('/api/config'));
+      const cfg: any = await firstValueFrom(this.http.get(this.api('/api/config')));
       const key = (cfg?.data?.googleMapsApiKey || '').trim();
       if (!key) return;
       if (!window.google?.maps?.Map) {
@@ -382,7 +390,7 @@ export class AppComponent implements OnDestroy {
   }
 
   login(): void {
-    this.http.post<any>('/api/driver/login', { phone: this.phone, pin: this.pin }).subscribe({
+    this.http.post<any>(this.api('/api/driver/login'), { phone: this.phone, pin: this.pin }).subscribe({
       next: (r) => {
         this.session.set(r.data);
         if (r.data.driver.assigned_bus_id) this.selectedBusId = r.data.driver.assigned_bus_id;
@@ -406,7 +414,7 @@ export class AppComponent implements OnDestroy {
     const s = this.session();
     if (!s) return;
     this.http
-      .post<any>('/api/driver/trips/start', {
+      .post<any>(this.api('/api/driver/trips/start'), {
         busId: this.selectedBusId,
         routeId: this.selectedRouteId,
         driverId: s.driver.id,
@@ -429,7 +437,7 @@ export class AppComponent implements OnDestroy {
   simulateStep(): void {
     const t = this.activeTrip();
     if (!t) return;
-    this.http.post<any>(`/api/driver/trips/${t.tripId}/step-simulate`, { stepMeters: 380 }).subscribe((r) => {
+    this.http.post<any>(this.api(`/api/driver/trips/${t.tripId}/step-simulate`), { stepMeters: 380 }).subscribe((r) => {
       this.activeTrip.set(r.data);
       this.pingCount.update((c) => c + 1);
       this.syncMap(r.data);
@@ -452,7 +460,7 @@ export class AppComponent implements OnDestroy {
         if (!t) return;
         const speedKmh = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 22;
         this.http
-          .post<any>(`/api/driver/trips/${t.tripId}/ping`, {
+          .post<any>(this.api(`/api/driver/trips/${t.tripId}/ping`), {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
             speedKmh,
@@ -479,7 +487,7 @@ export class AppComponent implements OnDestroy {
   setOccupancy(occupancy: 'LOW' | 'MODERATE' | 'HIGH'): void {
     const t = this.activeTrip();
     if (!t) return;
-    this.http.post<any>(`/api/driver/trips/${t.tripId}/occupancy`, { occupancy }).subscribe((r) => {
+    this.http.post<any>(this.api(`/api/driver/trips/${t.tripId}/occupancy`), { occupancy }).subscribe((r) => {
       this.activeTrip.set(r.data);
       this.toast.set(`Crowd updated: ${occupancy}`);
     });
@@ -488,7 +496,7 @@ export class AppComponent implements OnDestroy {
   reportIncident(incidentType: string): void {
     const t = this.activeTrip();
     if (!t) return;
-    this.http.post<any>(`/api/driver/trips/${t.tripId}/incident`, { incidentType }).subscribe((r) => {
+    this.http.post<any>(this.api(`/api/driver/trips/${t.tripId}/incident`), { incidentType }).subscribe((r) => {
       this.activeTrip.set(r.data);
       this.toast.set(`Status updated: ${incidentType}`);
     });
@@ -498,7 +506,7 @@ export class AppComponent implements OnDestroy {
     const t = this.activeTrip();
     if (!t) return;
     this.stopGpsWatch();
-    this.http.post<any>(`/api/driver/trips/${t.tripId}/end`, {}).subscribe((r) => {
+    this.http.post<any>(this.api(`/api/driver/trips/${t.tripId}/end`), {}).subscribe((r) => {
       this.lastEndedPairRouteId.set(r.data.pairRouteId);
       this.activeTrip.set(null);
       this.lMap?.remove();
