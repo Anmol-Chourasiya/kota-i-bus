@@ -1,8 +1,10 @@
-import { Component, OnInit, effect, inject } from '@angular/core';
+import { Component, NgZone, OnDestroy, OnInit, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { IonApp, IonRouterOutlet, IonToast, IonIcon } from '@ionic/angular/standalone';
+import { Capacitor, PluginListenerHandle } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { IonApp, IonRouterOutlet, IonToast, IonIcon, ModalController } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { syncOutline, cloudOfflineOutline } from 'ionicons/icons';
+import { syncOutline, cloudOfflineOutline, exitOutline } from 'ionicons/icons';
 import { SocketService } from './core/socket.service';
 import { LiveUpdateService } from './core/live-update.service';
 import { AppStateService } from './core/app-state.service';
@@ -58,6 +60,73 @@ import { LangService } from './core/lang.service';
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
     }
+    .exit-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 20000;
+      background: rgba(15, 23, 42, 0.56);
+      backdrop-filter: blur(3px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .exit-card {
+      width: 100%;
+      max-width: 330px;
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 22px 20px 18px;
+      box-shadow: 0 22px 50px rgba(15, 23, 42, 0.28);
+      border: 1px solid #d5e4df;
+      text-align: center;
+    }
+    .exit-ico {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 12px;
+      border-radius: 14px;
+      background: #e6f7f1;
+      color: #007554;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+    }
+    .exit-title {
+      margin: 0 0 6px;
+      font-size: 17px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .exit-msg {
+      margin: 0 0 18px;
+      font-size: 13px;
+      color: #475569;
+      line-height: 1.45;
+    }
+    .exit-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .exit-btn {
+      min-height: 46px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .exit-stay {
+      background: #f4f8f6;
+      color: #0f172a;
+      border: 1.5px solid #cbd5e1;
+    }
+    .exit-confirm {
+      background: #b91c1c;
+      color: #ffffff;
+      border: none;
+    }
   `],
   template: `
     <ion-app>
@@ -79,6 +148,30 @@ import { LangService } from './core/lang.service';
 
       <ion-router-outlet></ion-router-outlet>
 
+      @if (exitDialogOpen()) {
+        <div class="exit-backdrop" role="dialog" aria-modal="true" aria-labelledby="exit-app-title" (click)="cancelExit()">
+          <div class="exit-card" (click)="$event.stopPropagation()">
+            <div class="exit-ico" aria-hidden="true">
+              <ion-icon name="exit-outline"></ion-icon>
+            </div>
+            <h2 id="exit-app-title" class="exit-title">
+              {{ lang.t('Exit Kota Live Bus?', 'कोटा लाइव बस बंद करें?') }}
+            </h2>
+            <p class="exit-msg">
+              {{ lang.t('Are you sure you want to exit the app?', 'क्या आप वाकई ऐप से बाहर निकलना चाहते हैं?') }}
+            </p>
+            <div class="exit-actions">
+              <button type="button" class="exit-btn exit-stay" (click)="cancelExit()">
+                {{ lang.t('Stay', 'रुकें') }}
+              </button>
+              <button type="button" class="exit-btn exit-confirm" (click)="confirmExit()">
+                {{ lang.t('Exit App', 'बाहर निकलें') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
       <ion-toast
         [isOpen]="toastOpen"
         [message]="toastMessage"
@@ -91,19 +184,24 @@ import { LangService } from './core/lang.service';
     </ion-app>
   `,
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
   private socket = inject(SocketService);
   private router = inject(Router);
+  private zone = inject(NgZone);
+  private modalCtrl = inject(ModalController);
   liveUpdate = inject(LiveUpdateService);
   appState = inject(AppStateService);
   lang = inject(LangService);
 
+  exitDialogOpen = signal(false);
   toastOpen = false;
   toastMessage = '';
   toastButtons: any[] = [];
 
+  private backListener?: PluginListenerHandle;
+
   constructor() {
-    addIcons({ syncOutline, cloudOfflineOutline });
+    addIcons({ syncOutline, cloudOfflineOutline, exitOutline });
 
     effect(() => {
       const alert = this.socket.latestAlertToast();
@@ -124,5 +222,57 @@ export class AppComponent implements OnInit {
 
   ngOnInit(): void {
     this.liveUpdate.init();
+    void this.registerAndroidBackButton();
+  }
+
+  ngOnDestroy(): void {
+    void this.backListener?.remove();
+  }
+
+  private async registerAndroidBackButton(): Promise<void> {
+    if (!Capacitor.isNativePlatform()) return;
+    try {
+      this.backListener = await CapApp.addListener('backButton', () => {
+        this.zone.run(() => {
+          void this.handleBackPress();
+        });
+      });
+    } catch {}
+  }
+
+  private async handleBackPress(): Promise<void> {
+    // 1. Close any open Ionic modal first
+    const topModal = await this.modalCtrl.getTop();
+    if (topModal) {
+      await topModal.dismiss();
+      return;
+    }
+
+    // 2. If exit dialog is already visible, pressing back cancels exit
+    if (this.exitDialogOpen()) {
+      this.exitDialogOpen.set(false);
+      return;
+    }
+
+    // 3. On any screen other than Home (/tabs/home), push to Home first!
+    const currentPath = this.router.url.split('?')[0].split('#')[0];
+    if (currentPath !== '/tabs/home') {
+      await this.router.navigateByUrl('/tabs/home', { replaceUrl: true });
+      return;
+    }
+
+    // 4. Already on Home -> ask user for exit confirmation
+    this.exitDialogOpen.set(true);
+  }
+
+  cancelExit(): void {
+    this.exitDialogOpen.set(false);
+  }
+
+  confirmExit(): void {
+    this.exitDialogOpen.set(false);
+    if (Capacitor.isNativePlatform()) {
+      void CapApp.exitApp();
+    }
   }
 }

@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, ElementRef, ViewChild, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, NgZone, OnDestroy, ElementRef, ViewChild, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, PluginListenerHandle } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { firstValueFrom } from 'rxjs';
 import * as L from 'leaflet';
@@ -271,6 +272,35 @@ declare global {
           </div>
         </div>
 
+        @if (exitDialogOpen()) {
+          <div
+            style="position:fixed; inset:0; z-index:20000; background:rgba(2,6,23,0.72); display:flex; align-items:center; justify-content:center; padding:20px;"
+            role="dialog"
+            aria-modal="true"
+            (click)="exitDialogOpen.set(false)"
+          >
+            <div
+              style="width:100%; max-width:330px; background:#111827; border:1px solid #334155; border-radius:20px; padding:20px; text-align:center;"
+              (click)="$event.stopPropagation()"
+            >
+              <h2 style="margin:0 0 8px; font-size:17px; font-weight:800; color:#f8fafc;">
+                {{ t('Exit KotaBus Driver?', 'ड्राइवर ऐप बंद करें?') }}
+              </h2>
+              <p style="margin:0 0 18px; font-size:13px; color:#cbd5e1; line-height:1.45;">
+                @if (activeTrip()) {
+                  {{ t('A live bus trip is currently broadcasting. Closing the app will pause GPS updates.', 'एक लाइव ट्रिप अभी चालू है। ऐप बंद करने पर GPS अपडेट रुक सकते हैं।') }}
+                } @else {
+                  {{ t('Are you sure you want to exit the Driver App?', 'क्या आप वाकई ड्राइवर ऐप से बाहर निकलना चाहते हैं?') }}
+                }
+              </p>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <button type="button" class="btn-sec" (click)="exitDialogOpen.set(false)">{{ t('Stay', 'रुकें') }}</button>
+                <button type="button" class="btn-red" style="min-height:48px; padding:10px;" (click)="confirmExit()">{{ t('Exit App', 'बाहर निकलें') }}</button>
+              </div>
+            </div>
+          </div>
+        }
+
         <ion-toast [isOpen]="toast() !== ''" [message]="toast()" [duration]="2600" (didDismiss)="toast.set('')"></ion-toast>
       </ion-content>
     </ion-app>
@@ -279,6 +309,7 @@ declare global {
 export class AppComponent implements OnDestroy {
   @ViewChild('driverMap') mapEl?: ElementRef<HTMLDivElement>;
   private http = inject(HttpClient);
+  private zone = inject(NgZone);
   private readonly defaultCloudApi = 'https://kota-live-bus-tracker.onrender.com';
 
   private api(path: string): string {
@@ -298,12 +329,15 @@ export class AppComponent implements OnDestroy {
   gpsWatching = signal(false);
   pingCount = signal(0);
   toast = signal('');
+  exitDialogOpen = signal(false);
   otaUpdate = signal<any>(null);
   otaStatus = signal<'idle' | 'downloading' | 'applying' | 'staged' | 'error'>('idle');
   currentBuildHash = signal<string>('');
 
   private watchId: number | null = null;
   private otaTimer: any = null;
+  private backListener?: PluginListenerHandle;
+  private appStateListener?: PluginListenerHandle;
   private otaApplying = false;
   private stagedBundleId: string | null = null;
   private useGoogle = false;
@@ -338,14 +372,37 @@ export class AppComponent implements OnDestroy {
     });
     if (Capacitor.isNativePlatform()) {
       CapacitorUpdater.notifyAppReady().catch(() => {});
+      void this.registerAndroidBackButton();
     }
     this.detectGoogleMaps();
     this.initAutoOta();
   }
 
+  private async registerAndroidBackButton(): Promise<void> {
+    try {
+      this.backListener = await CapApp.addListener('backButton', () => {
+        this.zone.run(() => {
+          this.exitDialogOpen.update((v) => !v);
+        });
+      });
+      this.appStateListener = await CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) void this.checkOtaUpdate();
+      });
+    } catch {}
+  }
+
+  confirmExit(): void {
+    this.exitDialogOpen.set(false);
+    if (Capacitor.isNativePlatform()) {
+      void CapApp.exitApp();
+    }
+  }
+
   ngOnDestroy(): void {
     this.stopGpsWatch();
     if (this.otaTimer) clearInterval(this.otaTimer);
+    void this.backListener?.remove();
+    void this.appStateListener?.remove();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
     }

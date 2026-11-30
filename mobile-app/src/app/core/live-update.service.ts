@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { firstValueFrom } from 'rxjs';
 import { SocketService } from './socket.service';
@@ -55,7 +56,12 @@ export class LiveUpdateService {
       setTimeout(() => void this.checkNow(), 1200);
     });
 
-    // 4. Re-check whenever user returns to the app or regains network
+    // 4. Re-check whenever user returns to the app (native resume + web visibility) or regains network
+    if (Capacitor.isNativePlatform()) {
+      void CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) void this.checkNow();
+      });
+    }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
