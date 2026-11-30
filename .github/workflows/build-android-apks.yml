@@ -35,8 +35,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Ensure Android SDK 34 & Licenses
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDK_MGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDK_MGR" ]; then
+            yes | "$SDK_MGR" --licenses > /dev/null 2>&1 || true
+            "$SDK_MGR" "platforms;android-34" "build-tools;34.0.0" || true
+          fi
 
       - name: Optional Custom Backend URL Override
         if: ${{ github.event.inputs.api_url != '' }}
