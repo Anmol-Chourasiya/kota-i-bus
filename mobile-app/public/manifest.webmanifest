@@ -1,0 +1,12 @@
+{
+  "name": "Kota Live Bus Tracker",
+  "short_name": "Kota Live Bus",
+  "theme_color": "#007554",
+  "background_color": "#007554",
+  "display": "standalone",
+  "start_url": ".",
+  "icons": [
+    { "src": "favicon.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
