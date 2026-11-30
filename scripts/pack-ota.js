@@ -194,14 +194,17 @@ for (const app of APPS) {
   const bundleFile = `${app.name}-latest.zip`;
   const zipDest = path.join(BUNDLES_DIR, bundleFile);
   createZipFromEntries(zipEntries, zipDest);
-  const sizeBytes = fs.statSync(zipDest).size;
+  const zipBuf = fs.readFileSync(zipDest);
+  const sizeBytes = zipBuf.length;
   const sizeKb = Math.round(sizeBytes / 1024);
+  const checksum = crypto.createHash('sha256').update(zipBuf).digest('hex');
 
   existingManifest[app.name] = {
     appName: app.name,
     version,
     buildHash,
     bundleFile,
+    checksum,
     sizeBytes,
     builtAt,
     releaseNotes: commitRef
@@ -209,7 +212,7 @@ for (const app of APPS) {
       : `Automatic live update (build ${shortHash})`,
   };
 
-  console.log(`[OTA] Packed ${app.name} v${version} (${buildHash}) -> ${bundleFile} (${sizeKb} KB, native base-href=/)`);
+  console.log(`[OTA] Packed ${app.name} v${version} (${buildHash}) -> ${bundleFile} (${sizeKb} KB, sha256=${checksum.slice(0, 12)}..., native base-href=/)`);
 }
 
 if (!STAMP_ONLY) {

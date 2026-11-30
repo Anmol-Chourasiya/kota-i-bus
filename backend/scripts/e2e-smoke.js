@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 
@@ -184,6 +185,12 @@ async function run() {
     assert.equal(bundleRes.status, 200, 'Expected passenger OTA zip bundle to download with HTTP 200');
     const zipBytes = Buffer.from(await bundleRes.arrayBuffer());
     assert.ok(zipBytes.length > 50_000, 'Expected non-empty passenger OTA zip bundle');
+    assert.match(otaCheck.data.checksum || '', /^[a-f0-9]{64}$/, 'Expected 64-char SHA-256 checksum for @capgo/capacitor-updater');
+    assert.equal(
+      crypto.createHash('sha256').update(zipBytes).digest('hex'),
+      otaCheck.data.checksum,
+      'Passenger ZIP SHA-256 must match /api/ota/check checksum exactly'
+    );
 
     const drvOta = await fetch(`${BASE}/api/ota/check?app=driver&version=1.0.0&buildHash=old-driver-hash`).then((r) => r.json());
     assert.equal(drvOta.success, true);
@@ -191,6 +198,12 @@ async function run() {
     assert.equal(drvOta.data.autoApply, true);
     const drvZip = await fetch(drvOta.data.bundleUrl);
     assert.equal(drvZip.status, 200, 'Expected driver OTA zip bundle to download with HTTP 200');
+    const drvZipBytes = Buffer.from(await drvZip.arrayBuffer());
+    assert.equal(
+      crypto.createHash('sha256').update(drvZipBytes).digest('hex'),
+      drvOta.data.checksum,
+      'Driver ZIP SHA-256 must match /api/ota/check checksum exactly'
+    );
 
     console.log('\n✅ ALL KOTA POC E2E CHECKS PASSED!');
     console.log('   - Launcher (/), Passenger App (/app/), Separate Driver App (/driver/), Admin Portal (/admin/): HTTP 200');

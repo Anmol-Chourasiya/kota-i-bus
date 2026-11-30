@@ -117,28 +117,18 @@ declare global {
             <button type="button" class="lang-btn" (click)="toggleLang()">{{ lang() === 'en' ? 'हिंदी' : 'EN' }}</button>
           </header>
 
-          @if (otaUpdate(); as upd) {
-            <div class="card" style="border-color:#008962; display:flex; justify-content:space-between; align-items:center; gap:10px;" role="alert">
-              <div style="min-width:0;">
-                <div style="font-size:13px; font-weight:800; color:#34d399;">
-                  @if (otaStatus() === 'downloading') {
-                    Auto-updating to {{ upd.buildHash }}...
-                  } @else if (otaStatus() === 'applying') {
-                    Applying live update...
-                  } @else if (otaStatus() === 'staged') {
-                    Update {{ upd.buildHash }} downloaded (applies after trip)
-                  } @else {
-                    Live Update {{ upd.buildHash }} Ready
-                  }
-                </div>
-                <div style="font-size:11px; color:#cbd5e1;">{{ upd.releaseNotes }}</div>
+          @if (otaStatus() === 'downloading' || otaStatus() === 'applying' || otaStatus() === 'staged') {
+            <div class="card" style="border-color:#008962; display:flex; align-items:center; gap:10px; padding:10px 14px;" role="status" aria-live="polite">
+              <ion-icon name="cloud-download-outline" style="font-size:18px; color:#34d399; flex-shrink:0;" aria-hidden="true"></ion-icon>
+              <div style="font-size:12px; font-weight:700; color:#e2e8f0;">
+                @if (otaStatus() === 'downloading') {
+                  Syncing latest Driver App update automatically...
+                } @else if (otaStatus() === 'applying') {
+                  Applying latest update...
+                } @else {
+                  Latest update downloaded — will apply automatically after this trip.
+                }
               </div>
-              @if (otaStatus() === 'staged' || otaStatus() === 'error') {
-                <button type="button" class="btn-amber" style="width:auto; min-height:40px; padding:0 14px;" (click)="applyOtaUpdate(true)">
-                  <ion-icon name="cloud-download-outline" aria-hidden="true"></ion-icon>
-                  <span>{{ otaStatus() === 'staged' ? 'Apply' : 'Retry' }}</span>
-                </button>
-              }
             </div>
           }
 
@@ -435,17 +425,11 @@ export class AppComponent implements OnDestroy {
 
     const attemptKey = `kota_drv_ota_tries_${info.buildHash}`;
     const tries = Number(sessionStorage.getItem(attemptKey) || '0');
-    if (tries >= 2) {
-      this.otaUpdate.set(info);
-      this.otaStatus.set('error');
-      return;
-    }
+    if (tries >= 3) return;
 
     this.otaUpdate.set(info);
-    if (info.autoApply !== false || info.mandatory) {
-      sessionStorage.setItem(attemptKey, String(tries + 1));
-      await this.applyOtaUpdate(false);
-    }
+    sessionStorage.setItem(attemptKey, String(tries + 1));
+    await this.applyOtaUpdate(false);
   }
 
   async applyOtaUpdate(forceImmediate = false): Promise<void> {
@@ -454,8 +438,7 @@ export class AppComponent implements OnDestroy {
     this.otaApplying = true;
 
     try {
-      if (Capacitor.isNativePlatform() && info.bundleUrl) {
-        // If already downloaded while mid-trip and now safe/forced, apply immediately!
+      if (Capacitor.isNativePlatform() && info.bundleUrl && info.checksum) {
         if (this.stagedBundleId && (forceImmediate || !this.activeTrip())) {
           this.otaStatus.set('applying');
           localStorage.setItem('kota_driver_build_hash', info.buildHash);
@@ -467,11 +450,11 @@ export class AppComponent implements OnDestroy {
         const bundle = await CapacitorUpdater.download({
           url: info.bundleUrl,
           version: info.buildHash,
+          checksum: info.checksum,
         });
         this.stagedBundleId = bundle.id;
 
         if (this.activeTrip() && !forceImmediate) {
-          // Never interrupt a live active bus route — queue for background or end-of-trip!
           await CapacitorUpdater.next({ id: bundle.id });
           this.otaStatus.set('staged');
           this.otaApplying = false;
@@ -484,24 +467,29 @@ export class AppComponent implements OnDestroy {
         return;
       }
 
-      if (this.activeTrip() && !forceImmediate) {
-        this.otaStatus.set('staged');
-        this.otaApplying = false;
+      if (!Capacitor.isNativePlatform()) {
+        if (this.activeTrip() && !forceImmediate) {
+          this.otaStatus.set('staged');
+          this.otaApplying = false;
+          return;
+        }
+
+        this.otaStatus.set('applying');
+        localStorage.setItem('kota_driver_build_hash', info.buildHash);
+        if ('caches' in window) {
+          const names = await caches.keys();
+          await Promise.all(names.map((n) => caches.delete(n)));
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.set('_ota', info.buildHash);
+        setTimeout(() => window.location.replace(url.toString()), 400);
         return;
       }
 
-      this.otaStatus.set('applying');
-      localStorage.setItem('kota_driver_build_hash', info.buildHash);
-      if ('caches' in window) {
-        const names = await caches.keys();
-        await Promise.all(names.map((n) => caches.delete(n)));
-      }
-      const url = new URL(window.location.href);
-      url.searchParams.set('_ota', info.buildHash);
-      setTimeout(() => window.location.replace(url.toString()), 500);
+      throw new Error('Incomplete OTA metadata');
     } catch {
       this.otaApplying = false;
-      this.otaStatus.set('error');
+      this.otaStatus.set('idle');
     }
   }
 

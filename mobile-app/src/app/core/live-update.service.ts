@@ -10,6 +10,7 @@ export interface OtaUpdateInfo {
   appName: string;
   latestVersion: string;
   buildHash: string;
+  checksum?: string;
   mandatory: boolean;
   autoApply?: boolean;
   releaseNotes: string;
@@ -25,18 +26,19 @@ export class LiveUpdateService {
   readonly currentVersion = '1.0.0';
   readonly currentBuildHash = signal<string>('');
   readonly availableUpdate = signal<OtaUpdateInfo | null>(null);
-  readonly status = signal<'idle' | 'checking' | 'downloading' | 'applying' | 'error'>('idle');
+  readonly status = signal<'idle' | 'checking' | 'downloading' | 'applying'>('idle');
   readonly applying = signal(false);
 
   private readonly hashKey = 'kota_passenger_build_hash';
   private started = false;
   private lastCheckAt = 0;
+  private retryTimer: any = null;
 
   init(): void {
     if (this.started) return;
     this.started = true;
 
-    // 1. Confirm current boot succeeded (idempotent safety call for @capgo/capacitor-updater)
+    // 1. Confirm current boot succeeded immediately so @capgo/capacitor-updater never rolls back
     if (Capacitor.isNativePlatform()) {
       CapacitorUpdater.notifyAppReady().catch(() => {});
     }
@@ -44,29 +46,32 @@ export class LiveUpdateService {
     // 2. Listen for instant real-time Hot Update broadcasts over Socket.IO
     this.socket.onUpdateAvailable((info: OtaUpdateInfo) => {
       if (info.appName === 'passenger') {
-        this.handleIncomingUpdate(info);
+        void this.applyAutomatically(info);
       }
     });
 
-    // 3. Re-check immediately whenever Socket.IO connects/reconnects (e.g. right after Render finishes building)
+    // 3. Re-check immediately whenever Socket.IO connects/reconnects (e.g. after Render deploys)
     this.socket.onConnect(() => {
-      setTimeout(() => this.checkNow(), 1200);
+      setTimeout(() => void this.checkNow(), 1200);
     });
 
-    // 4. Re-check whenever user returns to the app from background
+    // 4. Re-check whenever user returns to the app or regains network
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-          this.checkNow();
+          void this.checkNow();
         }
       });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => void this.checkNow(true));
     }
 
     // 5. Initial check + periodic 45-second background check
     this.resolveLocalBuildHash().finally(() => {
-      this.checkNow(true);
+      void this.checkNow(true);
     });
-    setInterval(() => this.checkNow(), 45_000);
+    setInterval(() => void this.checkNow(), 45_000);
   }
 
   private isLocalDevServer(): boolean {
@@ -130,7 +135,7 @@ export class LiveUpdateService {
       }
 
       if (data.updateAvailable && data.buildHash && data.buildHash !== localHash) {
-        this.handleIncomingUpdate(data);
+        void this.applyAutomatically(data);
         return true;
       }
 
@@ -142,48 +147,35 @@ export class LiveUpdateService {
     }
   }
 
-  private handleIncomingUpdate(info: OtaUpdateInfo): void {
+  /**
+   * 100% Zero-Click Silent Automatic Live Update:
+   * Downloads the verified SHA-256 ZIP in the background and switches immediately
+   * without requiring the user to tap any Update/Retry button.
+   */
+  private async applyAutomatically(info: OtaUpdateInfo): Promise<void> {
     if (!info?.buildHash || this.applying()) return;
     if (this.currentBuildHash() && this.currentBuildHash() === info.buildHash) return;
 
-    // Loop protection: max 2 automatic attempts per buildHash per app session
+    // Loop protection: avoid infinite reload if a bundle failed repeatedly in same session
     const attemptKey = `kota_ota_tries_${info.buildHash}`;
     const tries = Number(sessionStorage.getItem(attemptKey) || '0');
-    if (tries >= 2) {
-      this.availableUpdate.set(info);
-      this.status.set('error');
+    if (tries >= 3) {
+      this.status.set('idle');
       return;
     }
 
+    sessionStorage.setItem(attemptKey, String(tries + 1));
     this.availableUpdate.set(info);
-
-    // Zero-touch automatic live update as soon as a new build lands!
-    if (info.autoApply !== false || info.mandatory) {
-      sessionStorage.setItem(attemptKey, String(tries + 1));
-      void this.applyUpdate();
-    }
-  }
-
-  dismiss(): void {
-    const u = this.availableUpdate();
-    if (u && !u.mandatory && !this.applying()) {
-      this.availableUpdate.set(null);
-      this.status.set('idle');
-    }
-  }
-
-  async applyUpdate(): Promise<void> {
-    const info = this.availableUpdate();
-    if (!info || this.applying()) return;
     this.applying.set(true);
     this.status.set('downloading');
 
     try {
-      // Path A: Native Capacitor Android/iOS Automatic Live Update via @capgo/capacitor-updater
-      if (Capacitor.isNativePlatform() && info.bundleUrl) {
+      // Path A: Native Capacitor Android/iOS Silent Live Update via @capgo/capacitor-updater
+      if (Capacitor.isNativePlatform() && info.bundleUrl && info.checksum) {
         const bundle = await CapacitorUpdater.download({
           url: info.bundleUrl,
           version: info.buildHash,
+          checksum: info.checksum,
         });
         this.status.set('applying');
         localStorage.setItem(this.hashKey, info.buildHash);
@@ -192,18 +184,28 @@ export class LiveUpdateService {
       }
 
       // Path B: Hosted Web / PWA Instant Cache-Safe Auto Reload
-      this.status.set('applying');
-      localStorage.setItem(this.hashKey, info.buildHash);
-      if ('caches' in window) {
-        const names = await caches.keys();
-        await Promise.all(names.map((n) => caches.delete(n)));
+      if (!Capacitor.isNativePlatform()) {
+        this.status.set('applying');
+        localStorage.setItem(this.hashKey, info.buildHash);
+        if ('caches' in window) {
+          const names = await caches.keys();
+          await Promise.all(names.map((n) => caches.delete(n)));
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.set('_ota', info.buildHash);
+        setTimeout(() => window.location.replace(url.toString()), 400);
+        return;
       }
-      const url = new URL(window.location.href);
-      url.searchParams.set('_ota', info.buildHash);
-      setTimeout(() => window.location.replace(url.toString()), 500);
+
+      // Missing checksum or URL on native — retry silently later
+      throw new Error('Incomplete OTA metadata');
     } catch {
+      // Never show a manual Update/Retry button — silently retry in background!
       this.applying.set(false);
-      this.status.set('error');
+      this.availableUpdate.set(null);
+      this.status.set('idle');
+      if (this.retryTimer) clearTimeout(this.retryTimer);
+      this.retryTimer = setTimeout(() => void this.checkNow(true), 20_000);
     }
   }
 }

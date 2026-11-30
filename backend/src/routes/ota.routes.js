@@ -21,6 +21,25 @@ function readBuildManifest() {
   return {};
 }
 
+const checksumCache = new Map();
+function getBundleChecksum(bundleFile) {
+  if (!bundleFile) return '';
+  const fullPath = path.join(BUNDLES_DIR, path.basename(bundleFile));
+  if (!fs.existsSync(fullPath)) return '';
+  const st = fs.statSync(fullPath);
+  const key = `${fullPath}:${st.size}:${st.mtimeMs}`;
+  if (checksumCache.has(key)) return checksumCache.get(key);
+  const hex = crypto.createHash('sha256').update(fs.readFileSync(fullPath)).digest('hex');
+  checksumCache.clear();
+  checksumCache.set(key, hex);
+  return hex;
+}
+
+function resolveOriginProto(req) {
+  const fwd = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  return fwd || req.protocol || 'https';
+}
+
 /**
  * Automatically register newly built OTA bundles from backend/ota-bundles/manifest.json
  * every time the server starts (e.g. immediately after Render builds & deploys a new push).
@@ -108,9 +127,10 @@ function createOtaRouter(io) {
     );
     const updateAvailable = bundleExists && (versionNewer || hashMismatch);
 
-    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+    const proto = resolveOriginProto(req);
     const host = req.get('host');
     const cacheBust = encodeURIComponent(latest.build_hash || latest.version);
+    const checksum = bundleExists ? getBundleChecksum(latest.bundle_file) : '';
 
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({
@@ -121,6 +141,7 @@ function createOtaRouter(io) {
         autoApply: true,
         latestVersion: latest.version,
         buildHash: latest.build_hash,
+        checksum,
         mandatory: Boolean(latest.mandatory),
         releaseNotes: latest.release_notes,
         publishedAt: latest.published_at,
@@ -182,14 +203,16 @@ function createOtaRouter(io) {
     const created = queryOne('SELECT * FROM ota_releases WHERE id = ?', [id]);
 
     // Real-Time Hot Update Broadcast to all connected mobile clients!
-    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+    const proto = resolveOriginProto(req);
     const host = req.get('host');
     const bundleExists = fs.existsSync(path.join(BUNDLES_DIR, bundleFile));
+    const checksum = bundleExists ? getBundleChecksum(bundleFile) : '';
     io.emit('app:update_available', {
       appName,
       autoApply: true,
       latestVersion: created.version,
       buildHash: created.build_hash,
+      checksum,
       mandatory: Boolean(created.mandatory),
       releaseNotes: created.release_notes,
       publishedAt: created.published_at,

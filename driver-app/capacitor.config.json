@@ -20,7 +20,8 @@
       "autoDeletePrevious": true,
       "autoDeleteFailed": true,
       "resetWhenUpdate": true,
-      "appReadyTimeout": 15000
+      "appReadyTimeout": 15000,
+      "responseTimeout": 60
     }
   }
 }
