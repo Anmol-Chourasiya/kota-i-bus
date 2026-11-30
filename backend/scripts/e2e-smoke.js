@@ -97,10 +97,75 @@ async function run() {
 
     await fetch(`${BASE}/api/driver/trips/${tripId}/end`, { method: 'POST' });
 
-    // 5. Admin Dashboard, Simulator & Live OTA Hot Update Engine
-    const adm = await fetch(`${BASE}/api/admin/dashboard`).then((r) => r.json());
+    // 5. User / Student Auth APIs (OTP + Password + Register + /me)
+    const otpReq = await fetch(`${BASE}/api/auth/otp/request`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phone: '9829111222' }),
+    }).then((r) => r.json());
+    assert.equal(otpReq.success, true);
+    assert.equal(otpReq.data.demoOtp, '123456');
+
+    const otpVerify = await fetch(`${BASE}/api/auth/otp/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phone: '9829111222', otp: '123456' }),
+    }).then((r) => r.json());
+    assert.equal(otpVerify.success, true);
+    assert.ok(otpVerify.data.token, 'Expected user Bearer token from OTP verify');
+
+    const pwdLogin = await fetch(`${BASE}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ identifier: 'student@kotabus.in', password: 'student123' }),
+    }).then((r) => r.json());
+    assert.equal(pwdLogin.success, true);
+    assert.ok(pwdLogin.data.token, 'Expected user Bearer token from password login');
+
+    const meRes = await fetch(`${BASE}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${pwdLogin.data.token}` },
+    }).then((r) => r.json());
+    assert.equal(meRes.success, true);
+    assert.equal(meRes.data.user.phone, '9829111222');
+
+    // 6. Protected Admin Auth, Dashboard, Registered Users & Live OTA Hot Update Engine
+    const unauthAdm = await fetch(`${BASE}/api/admin/dashboard`);
+    assert.equal(unauthAdm.status, 401, 'Admin dashboard must reject unauthenticated requests with 401');
+
+    const unauthOtaList = await fetch(`${BASE}/api/ota/releases`);
+    assert.equal(unauthOtaList.status, 401, 'OTA release listing must reject unauthenticated requests with 401');
+
+    const admLogin = await fetch(`${BASE}/api/auth/admin/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@kotabus.in', password: 'kota@2026' }),
+    }).then((r) => r.json());
+    assert.equal(admLogin.success, true);
+    const adminToken = admLogin.data.token;
+    assert.ok(adminToken, 'Expected admin Bearer token');
+
+    const admMe = await fetch(`${BASE}/api/auth/admin/me`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }).then((r) => r.json());
+    assert.equal(admMe.success, true);
+    assert.equal(admMe.data.admin.role, 'SUPER_ADMIN');
+
+    const adm = await fetch(`${BASE}/api/admin/dashboard`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }).then((r) => r.json());
     assert.equal(adm.success, true);
     assert.ok(adm.data.kpis.totalStops >= 15);
+
+    const admUsers = await fetch(`${BASE}/api/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }).then((r) => r.json());
+    assert.equal(admUsers.success, true);
+    assert.ok(admUsers.data.length >= 1, 'Expected at least 1 registered Kota student user');
+
+    const otaList = await fetch(`${BASE}/api/ota/releases`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }).then((r) => r.json());
+    assert.equal(otaList.success, true);
 
     const otaCheck = await fetch(`${BASE}/api/ota/check?app=passenger&version=0.9.0`).then((r) => r.json());
     assert.equal(otaCheck.success, true);
@@ -115,9 +180,10 @@ async function run() {
     console.log(`   - Nearby Stops: ${home.data.nearbyStops.length} | Live Buses: ${home.data.activeBusCount}`);
     console.log(`   - Direct Route (Talwandi->Station): Bus ${direct.data.direct[0].busNumber}`);
     console.log(`   - 1-Transfer Interchange (Coral Park->Landmark): via ${inter.data.interchanges[0].transferStop.name_en}`);
+    console.log('   - Student Auth (OTP Request/Verify + Password Login + /api/auth/me): PASSED');
     console.log('   - Driver Trip Lifecycle (Login -> Start -> Step GPS -> Occupancy -> End): PASSED');
-    console.log(`   - Live OTA Hot Update Check & Bundle ZIP (${otaCheck.data.latestVersion}): PASSED`);
-    console.log('   - Admin Command Center KPIs & Simulator: PASSED\n');
+    console.log(`   - Admin Auth Guard (401 unauth -> Login -> Dashboard + ${admUsers.data.length} Registered User(s) + OTA): PASSED`);
+    console.log(`   - Live OTA Hot Update Check & Bundle ZIP (${otaCheck.data.latestVersion}): PASSED\n`);
   } finally {
     srv.kill();
   }

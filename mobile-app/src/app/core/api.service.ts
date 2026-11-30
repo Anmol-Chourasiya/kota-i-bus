@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
 import { HomePayload, KotaStop, LiveTripSnapshot } from './models';
 import { getApiBaseUrl } from './api-config';
+import { AuthService } from './auth.service';
 
 interface ApiEnvelope<T> {
   success: boolean;
@@ -13,6 +14,7 @@ interface ApiEnvelope<T> {
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private http = inject(HttpClient);
+  private auth = inject(AuthService);
   private readonly clientKey = 'kota_ibus_client_id';
 
   private url(path: string): string {
@@ -20,6 +22,8 @@ export class ApiService {
   }
 
   getClientId(): string {
+    const loggedInUser = this.auth.user();
+    if (loggedInUser?.id) return loggedInUser.id;
     let id = localStorage.getItem(this.clientKey);
     if (!id) {
       id = 'cli_' + Math.random().toString(36).slice(2, 10);

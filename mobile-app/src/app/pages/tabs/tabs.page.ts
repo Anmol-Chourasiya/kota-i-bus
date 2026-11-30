@@ -7,8 +7,9 @@ import {
   IonLabel,
 } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { compass, compassOutline, navigate, navigateOutline, bookmark, bookmarkOutline } from 'ionicons/icons';
+import { compassOutline, navigateOutline, bookmarkOutline, personOutline } from 'ionicons/icons';
 import { LangService } from '../../core/lang.service';
+import { AuthService } from '../../core/auth.service';
 
 @Component({
   selector: 'app-tabs',
@@ -29,14 +30,19 @@ import { LangService } from '../../core/lang.service';
           <ion-icon name="bookmark-outline"></ion-icon>
           <ion-label>{{ lang.t('Saved', 'सेव्ड') }}</ion-label>
         </ion-tab-button>
+        <ion-tab-button tab="profile">
+          <ion-icon name="person-outline"></ion-icon>
+          <ion-label>{{ auth.isLoggedIn() ? lang.t('Account', 'खाता') : lang.t('Sign In', 'लॉगिन') }}</ion-label>
+        </ion-tab-button>
       </ion-tab-bar>
     </ion-tabs>
   `,
 })
 export class TabsPage {
   lang = inject(LangService);
+  auth = inject(AuthService);
 
   constructor() {
-    addIcons({ compass, compassOutline, navigate, navigateOutline, bookmark, bookmarkOutline });
+    addIcons({ compassOutline, navigateOutline, bookmarkOutline, personOutline });
   }
 }

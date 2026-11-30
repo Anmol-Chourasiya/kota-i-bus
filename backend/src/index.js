@@ -14,6 +14,8 @@ const { createPassengerRouter } = require('./routes/passenger.routes');
 const { createDriverRouter } = require('./routes/driver.routes');
 const { createAdminRouter } = require('./routes/admin.routes');
 const { createOtaRouter } = require('./routes/ota.routes');
+const { createAuthRouter } = require('./routes/auth.routes');
+const { requireAdminAuth } = require('./services/auth.service');
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -74,9 +76,10 @@ app.get('/api/health', (req, res) => {
 });
 
 // Mount Monolithic Domain API Routers
+app.use('/api/auth', createAuthRouter());
 app.use('/api/passenger', createPassengerRouter(io));
 app.use('/api/driver', createDriverRouter(io));
-app.use('/api/admin', createAdminRouter(io));
+app.use('/api/admin', requireAdminAuth, createAdminRouter(io));
 app.use('/api/ota', createOtaRouter(io));
 
 // Socket.IO Real-Time Room Subscriptions
@@ -200,7 +203,9 @@ app.get('/', (req, res) => {
       </a>
     </div>
     <div class="cred">
-      <strong>Demo Driver Login:</strong> Phone <code>9829000101</code> &nbsp;|&nbsp; PIN <code>1234</code> (Rajesh Sharma — Bus 101)<br/>
+      <strong>Admin Command Center Login:</strong> Email <code>admin@kotabus.in</code> &nbsp;|&nbsp; Password <code>kota@2026</code> (Dispatcher: <code>ops@kotabus.in</code>)<br/>
+      <strong>Student / User Login:</strong> Phone <code>9829111222</code> &nbsp;|&nbsp; Password <code>student123</code> (or any 10-digit phone with Demo OTP <code>123456</code>)<br/>
+      <strong>Driver Captain Login:</strong> Phone <code>9829000101</code> &nbsp;|&nbsp; PIN <code>1234</code> (Rajesh Sharma — Bus 101)<br/>
       <strong>Health Check:</strong> <a href="/api/health" style="color:#38bdf8;">/api/health</a> &nbsp;•&nbsp; Illustrative Kota routes running with live GPS simulator.
     </div>
   </div>

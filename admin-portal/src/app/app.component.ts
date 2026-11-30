@@ -14,7 +14,7 @@ import * as L from 'leaflet';
 import { io, Socket } from 'socket.io-client';
 import { AdminApiService } from './admin-api.service';
 
-type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'ota';
+type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'users' | 'ota';
 
 @Component({
   selector: 'app-root',
@@ -52,9 +52,41 @@ type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'ota';
     .banner-toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; padding: 11px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); z-index: 9999; }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: flex; align-items: center; justify-content: center; z-index: 9000; }
     .modal-box { background: #fff; border-radius: 14px; padding: 20px; width: 440px; max-width: 92vw; }
+    .login-shell {
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(145deg, #0b1120 0%, #055c42 100%); padding: 20px;
+    }
+    .login-card {
+      background: #ffffff; border-radius: 18px; padding: 28px; width: 410px; max-width: 100%;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
   `],
   template: `
-    <div class="layout">
+    <!-- Admin Portal Sign-In Gate -->
+    <div class="login-shell" *ngIf="!api.admin()">
+      <div class="login-card">
+        <span class="badge b-green">KOTA CONTROL ROOM • ADMIN AUTH</span>
+        <h2 style="margin:10px 0 4px; color:#0f172a;">KotaBus Admin Sign In</h2>
+        <p style="font-size:12px; color:#64748b; margin:0 0 18px;">
+          Demo Super Admin: <strong>admin&#64;kotabus.in</strong> / <strong>kota&#64;2026</strong><br/>
+          Demo Dispatcher: <strong>ops&#64;kotabus.in</strong> / <strong>kota&#64;2026</strong>
+        </p>
+        <div *ngIf="loginError()" style="background:#fee2e2; color:#991b1b; padding:9px 12px; border-radius:8px; font-size:12px; font-weight:700; margin-bottom:12px;">
+          {{ loginError() }}
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="font-size:11px; font-weight:700; color:#475569; text-transform:uppercase;">Admin Email</label>
+          <input [(ngModel)]="adminLoginForm.email" type="email" />
+        </div>
+        <div style="margin-bottom:18px;">
+          <label style="font-size:11px; font-weight:700; color:#475569; text-transform:uppercase;">Password</label>
+          <input [(ngModel)]="adminLoginForm.password" type="password" (keyup.enter)="adminLogin()" />
+        </div>
+        <button class="btn" style="width:100%; padding:12px; font-size:14px;" (click)="adminLogin()">Sign In to Control Room</button>
+      </div>
+    </div>
+
+    <div class="layout" *ngIf="api.admin() as adm">
       <!-- Sidebar -->
       <aside class="sidebar">
         <div class="brand">
@@ -66,11 +98,13 @@ type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'ota';
         <button class="nav-btn" [class.active]="activeTab() === 'network'" (click)="switchTab('network')">Routes & Stops</button>
         <button class="nav-btn" [class.active]="activeTab() === 'alerts'" (click)="switchTab('alerts')">Service Alerts</button>
         <button class="nav-btn" [class.active]="activeTab() === 'complaints'" (click)="switchTab('complaints')">Complaints ({{ kpis().openComplaints }})</button>
+        <button class="nav-btn" [class.active]="activeTab() === 'users'" (click)="switchTab('users')">Registered Users</button>
         <button class="nav-btn" [class.active]="activeTab() === 'ota'" (click)="switchTab('ota')">Live Updates (OTA)</button>
         <div style="margin-top:auto; padding:12px 10px; font-size:11px; color:#cbd5e1; border-top:1px solid #1e293b;">
-          <div>WS Status: <strong [style.color]="wsConnected() ? '#34d399' : '#f87171'">{{ wsConnected() ? 'Connected' : 'Offline' }}</strong></div>
+          <div>Signed in: <strong>{{ adm.name }}</strong> ({{ adm.role }})</div>
+          <div style="margin-top:4px;">WS Status: <strong [style.color]="wsConnected() ? '#34d399' : '#f87171'">{{ wsConnected() ? 'Connected' : 'Offline' }}</strong></div>
           <div style="margin-top:4px;">Map: <strong>{{ mapProvider() === 'google' ? 'Google Maps' : 'Fallback Map' }}</strong></div>
-          <div style="margin-top:4px;">Driver Demo: 9829000101 / 1234</div>
+          <button class="btn btn-sm btn-outline" style="margin-top:10px; width:100%;" (click)="adminLogout()">Sign Out</button>
         </div>
       </aside>
 
@@ -307,7 +341,27 @@ type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'ota';
               </table>
             </div>
           </ng-container>
-          <!-- TAB 6: LIVE HOT UPDATES (OTA) -->
+          <!-- TAB 6: REGISTERED COMMUTER USERS -->
+          <ng-container *ngIf="activeTab() === 'users'">
+            <div class="card">
+              <h3 style="margin:0 0 10px;">Registered Kota Students &amp; Commuters ({{ users().length }})</h3>
+              <table>
+                <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Kota Area</th><th>Role</th><th>Last Login</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let u of users()">
+                    <td><strong>{{ u.name }}</strong></td>
+                    <td>+91 {{ u.phone }}</td>
+                    <td>{{ u.email || '—' }}</td>
+                    <td>{{ u.area || 'Kota' }}</td>
+                    <td><span class="badge b-green">{{ u.role }}</span></td>
+                    <td>{{ u.last_login_at ? (u.last_login_at | date:'short') : '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ng-container>
+
+          <!-- TAB 7: LIVE HOT UPDATES (OTA) -->
           <ng-container *ngIf="activeTab() === 'ota'">
             <div class="card">
               <h3 style="margin:0 0 6px;">Push Live Hot Update (OTA)</h3>
@@ -405,7 +459,10 @@ type TabName = 'radar' | 'fleet' | 'network' | 'alerts' | 'complaints' | 'ota';
 })
 export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('adminMap') mapEl?: ElementRef<HTMLDivElement>;
-  private api = inject(AdminApiService);
+  api = inject(AdminApiService);
+
+  adminLoginForm = { email: 'admin@kotabus.in', password: 'kota@2026' };
+  loginError = signal('');
 
   activeTab = signal<TabName>('radar');
   wsConnected = signal(false);
@@ -419,6 +476,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   stops = signal<any[]>([]);
   alerts = signal<any[]>([]);
   complaints = signal<any[]>([]);
+  users = signal<any[]>([]);
   otaReleases = signal<any[]>([]);
   toast = signal('');
 
@@ -437,9 +495,34 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   private gMarkers = new Map<string, any>();
 
   ngOnInit(): void {
-    this.loadDashboard();
-    this.initSocket();
-    this.loadMapConfig();
+    if (this.api.admin()) {
+      this.loadDashboard();
+      this.initSocket();
+      this.loadMapConfig();
+    }
+  }
+
+  adminLogin(): void {
+    this.loginError.set('');
+    this.api.login(this.adminLoginForm.email, this.adminLoginForm.password).subscribe({
+      next: () => {
+        this.loadDashboard();
+        this.initSocket();
+        this.loadMapConfig();
+        setTimeout(() => this.initMap(), 150);
+      },
+      error: (e) => this.loginError.set(e.error?.error || 'Login failed'),
+    });
+  }
+
+  adminLogout(): void {
+    this.api.logout();
+    this.socket?.disconnect();
+    this.map?.remove();
+    this.map = undefined;
+    this.gMap = undefined;
+    this.markers.clear();
+    this.gMarkers.clear();
   }
 
   private async loadMapConfig(): Promise<void> {
@@ -531,17 +614,26 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       this.api.getAlerts().subscribe((d) => this.alerts.set(d));
     } else if (tab === 'complaints') {
       this.api.getComplaints().subscribe((d) => this.complaints.set(d));
+    } else if (tab === 'users') {
+      this.api.getUsers().subscribe((d) => this.users.set(d));
     } else if (tab === 'ota') {
       this.api.getOtaReleases().subscribe((d) => this.otaReleases.set(d));
     }
   }
 
   loadDashboard(): void {
-    this.api.getDashboard().subscribe((d) => {
-      this.kpis.set(d.kpis);
-      this.sim.set(d.simulator);
-      this.activeTrips.set(d.activeTrips);
-      this.syncMarkers();
+    this.api.getDashboard().subscribe({
+      next: (d) => {
+        this.kpis.set(d.kpis);
+        this.sim.set(d.simulator);
+        this.activeTrips.set(d.activeTrips);
+        this.syncMarkers();
+      },
+      error: (err) => {
+        if (err.status === 401) {
+          this.adminLogout();
+        }
+      },
     });
   }
 

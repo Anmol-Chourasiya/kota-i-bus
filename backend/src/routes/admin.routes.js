@@ -205,6 +205,15 @@ function createAdminRouter(io) {
     res.json({ success: true, data: drivers });
   });
 
+  // Registered Commuter / Student Users List
+  router.get('/users', (req, res) => {
+    const users = queryAll(
+      `SELECT id, name, phone, email, role, coaching_or_area AS area, created_at, last_login_at
+       FROM users ORDER BY created_at DESC`
+    );
+    res.json({ success: true, data: users });
+  });
+
   // Service Alerts Broadcast
   router.get('/service-alerts', (req, res) => {
     res.json({ success: true, data: queryAll('SELECT * FROM service_alerts ORDER BY created_at DESC') });

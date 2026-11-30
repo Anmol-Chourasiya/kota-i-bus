@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const { queryAll, queryOne, runSql } = require('../db/database');
+const { requireAdminAuth } = require('../services/auth.service');
 
 const BUNDLES_DIR = path.join(__dirname, '..', '..', 'ota-bundles');
 if (!fs.existsSync(BUNDLES_DIR)) {
@@ -86,7 +87,7 @@ function createOtaRouter(io) {
   });
 
   // Admin: list OTA release history
-  router.get('/releases', (req, res) => {
+  router.get('/releases', requireAdminAuth, (req, res) => {
     const rows = queryAll(`SELECT * FROM ota_releases ORDER BY published_at DESC LIMIT 30`);
     const enriched = rows.map((r) => ({
       ...r,
@@ -96,7 +97,7 @@ function createOtaRouter(io) {
   });
 
   // Admin: publish a new Hot / Live Update & push immediately via Socket.IO
-  router.post('/releases', (req, res) => {
+  router.post('/releases', requireAdminAuth, (req, res) => {
     const {
       appName = 'passenger',
       version,
