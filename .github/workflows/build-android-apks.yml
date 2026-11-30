@@ -35,13 +35,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Ensure Android SDK 34 & Licenses
+      - name: Ensure Android SDK 35 & Licenses
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           SDK_MGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDK_MGR" ]; then
             yes | "$SDK_MGR" --licenses > /dev/null 2>&1 || true
-            "$SDK_MGR" "platforms;android-34" "build-tools;34.0.0" || true
+            "$SDK_MGR" "platforms;android-35" "build-tools;35.0.0" || true
           fi
 
       - name: Optional Custom Backend URL Override
@@ -57,8 +57,9 @@ jobs:
           npm run build:android
           npx cap sync android
           cd android
+          sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Build Driver App APK (KotaBus-Driver.apk)
         working-directory: driver-app
@@ -67,8 +68,9 @@ jobs:
           npm run build:android
           npx cap sync android
           cd android
+          sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Collect Shareable APKs
         run: |
