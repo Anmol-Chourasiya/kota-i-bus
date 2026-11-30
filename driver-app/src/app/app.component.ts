@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Capacitor } from '@capacitor/core';
+import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { firstValueFrom } from 'rxjs';
 import * as L from 'leaflet';
 import { IonApp, IonContent, IonToast, IonIcon } from '@ionic/angular/standalone';
@@ -119,13 +120,25 @@ declare global {
           @if (otaUpdate(); as upd) {
             <div class="card" style="border-color:#008962; display:flex; justify-content:space-between; align-items:center; gap:10px;" role="alert">
               <div style="min-width:0;">
-                <div style="font-size:13px; font-weight:800; color:#34d399;">Live Update v{{ upd.latestVersion }} Ready</div>
+                <div style="font-size:13px; font-weight:800; color:#34d399;">
+                  @if (otaStatus() === 'downloading') {
+                    Auto-updating to {{ upd.buildHash }}...
+                  } @else if (otaStatus() === 'applying') {
+                    Applying live update...
+                  } @else if (otaStatus() === 'staged') {
+                    Update {{ upd.buildHash }} downloaded (applies after trip)
+                  } @else {
+                    Live Update {{ upd.buildHash }} Ready
+                  }
+                </div>
                 <div style="font-size:11px; color:#cbd5e1;">{{ upd.releaseNotes }}</div>
               </div>
-              <button type="button" class="btn-amber" style="width:auto; min-height:40px; padding:0 14px;" (click)="applyOtaUpdate()">
-                <ion-icon name="cloud-download-outline" aria-hidden="true"></ion-icon>
-                <span>Update</span>
-              </button>
+              @if (otaStatus() === 'staged' || otaStatus() === 'error') {
+                <button type="button" class="btn-amber" style="width:auto; min-height:40px; padding:0 14px;" (click)="applyOtaUpdate(true)">
+                  <ion-icon name="cloud-download-outline" aria-hidden="true"></ion-icon>
+                  <span>{{ otaStatus() === 'staged' ? 'Apply' : 'Retry' }}</span>
+                </button>
+              }
             </div>
           }
 
@@ -263,6 +276,9 @@ declare global {
               }
             }
           }
+          <div class="tabular" style="text-align:center; font-size:11px; color:#64748b; margin-top:8px;">
+            Build {{ currentBuildHash() || '1.0.0' }} • Auto Live OTA Active
+          </div>
         </div>
 
         <ion-toast [isOpen]="toast() !== ''" [message]="toast()" [duration]="2600" (didDismiss)="toast.set('')"></ion-toast>
@@ -293,14 +309,28 @@ export class AppComponent implements OnDestroy {
   pingCount = signal(0);
   toast = signal('');
   otaUpdate = signal<any>(null);
+  otaStatus = signal<'idle' | 'downloading' | 'applying' | 'staged' | 'error'>('idle');
+  currentBuildHash = signal<string>('');
 
   private watchId: number | null = null;
   private otaTimer: any = null;
+  private otaApplying = false;
+  private stagedBundleId: string | null = null;
   private useGoogle = false;
   private lMap?: L.Map;
   private lMarker?: L.Marker;
   private gMap?: any;
   private gMarker?: any;
+
+  private readonly onVisibilityChange = () => {
+    if (document.visibilityState === 'visible') {
+      void this.checkOtaUpdate();
+    }
+  };
+
+  private readonly onOnline = () => {
+    void this.checkOtaUpdate();
+  };
 
   constructor() {
     addIcons({
@@ -316,48 +346,163 @@ export class AppComponent implements OnDestroy {
       logOutOutline,
       cloudDownloadOutline,
     });
+    if (Capacitor.isNativePlatform()) {
+      CapacitorUpdater.notifyAppReady().catch(() => {});
+    }
     this.detectGoogleMaps();
-    this.checkOtaUpdate();
-    this.otaTimer = setInterval(() => this.checkOtaUpdate(), 60000);
+    this.initAutoOta();
   }
 
   ngOnDestroy(): void {
     this.stopGpsWatch();
     if (this.otaTimer) clearInterval(this.otaTimer);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.onOnline);
+    }
     this.lMap?.remove();
   }
 
-  private async checkOtaUpdate(): Promise<void> {
+  private isLocalDevServer(): boolean {
+    if (Capacitor.isNativePlatform()) return false;
+    return typeof window !== 'undefined' && ['4200', '4400'].includes(window.location.port);
+  }
+
+  private initAutoOta(): void {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.onOnline);
+    }
+
+    this.resolveLocalBuildHash().finally(() => {
+      void this.checkOtaUpdate();
+    });
+    this.otaTimer = setInterval(() => void this.checkOtaUpdate(), 30_000);
+  }
+
+  private async resolveLocalBuildHash(): Promise<string> {
+    const hashKey = 'kota_driver_build_hash';
     try {
-      const hashKey = 'kota_driver_build_hash';
-      const storedHash = localStorage.getItem(hashKey) || '';
+      const versionUrl = new URL('version.json', document.baseURI).toString();
+      const res = await fetch(versionUrl, { cache: 'no-store' });
+      if (res.ok) {
+        const doc = await res.json();
+        if (doc?.buildHash) {
+          this.currentBuildHash.set(doc.buildHash);
+          localStorage.setItem(hashKey, doc.buildHash);
+          return doc.buildHash;
+        }
+      }
+    } catch {}
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const cur = await CapacitorUpdater.current();
+        if (cur?.bundle?.version && cur.bundle.version !== 'builtin') {
+          this.currentBuildHash.set(cur.bundle.version);
+          localStorage.setItem(hashKey, cur.bundle.version);
+          return cur.bundle.version;
+        }
+      } catch {}
+    }
+
+    const stored = localStorage.getItem(hashKey) || '';
+    if (stored) this.currentBuildHash.set(stored);
+    return stored;
+  }
+
+  private async checkOtaUpdate(): Promise<void> {
+    if (this.otaApplying || this.isLocalDevServer()) return;
+    try {
+      const localHash = this.currentBuildHash() || (await this.resolveLocalBuildHash());
       const res: any = await firstValueFrom(
-        this.http.get(this.api(`/api/ota/check?app=driver&version=1.0.0&buildHash=${encodeURIComponent(storedHash)}`))
+        this.http.get(this.api(`/api/ota/check?app=driver&version=1.0.0&buildHash=${encodeURIComponent(localHash)}`))
       );
       const data = res?.data;
-      if (!data) return;
-      if (!storedHash && data.buildHash) localStorage.setItem(hashKey, data.buildHash);
-      if (data.updateAvailable) {
-        this.otaUpdate.set(data);
-        if (data.mandatory) setTimeout(() => this.applyOtaUpdate(), 3000);
+      if (data?.updateAvailable && data.buildHash && data.buildHash !== localHash) {
+        await this.handleIncomingOta(data);
       }
     } catch {}
   }
 
-  async applyOtaUpdate(): Promise<void> {
-    const info = this.otaUpdate();
-    if (!info) return;
-    localStorage.setItem('kota_driver_build_hash', info.buildHash);
-    const cap = (window as any).Capacitor;
-    const updater = cap?.Plugins?.CapacitorUpdater;
-    if (cap?.isNativePlatform?.() && updater && info.bundleUrl) {
-      const bundle = await updater.download({ url: info.bundleUrl, version: info.latestVersion });
-      await updater.set(bundle);
+  private async handleIncomingOta(info: any): Promise<void> {
+    if (!info?.buildHash || this.otaApplying) return;
+    if (this.currentBuildHash() && this.currentBuildHash() === info.buildHash) return;
+
+    const attemptKey = `kota_drv_ota_tries_${info.buildHash}`;
+    const tries = Number(sessionStorage.getItem(attemptKey) || '0');
+    if (tries >= 2) {
+      this.otaUpdate.set(info);
+      this.otaStatus.set('error');
       return;
     }
-    const url = new URL(window.location.href);
-    url.searchParams.set('_ota', info.buildHash);
-    window.location.replace(url.toString());
+
+    this.otaUpdate.set(info);
+    if (info.autoApply !== false || info.mandatory) {
+      sessionStorage.setItem(attemptKey, String(tries + 1));
+      await this.applyOtaUpdate(false);
+    }
+  }
+
+  async applyOtaUpdate(forceImmediate = false): Promise<void> {
+    const info = this.otaUpdate();
+    if (!info || this.otaApplying) return;
+    this.otaApplying = true;
+
+    try {
+      if (Capacitor.isNativePlatform() && info.bundleUrl) {
+        // If already downloaded while mid-trip and now safe/forced, apply immediately!
+        if (this.stagedBundleId && (forceImmediate || !this.activeTrip())) {
+          this.otaStatus.set('applying');
+          localStorage.setItem('kota_driver_build_hash', info.buildHash);
+          await CapacitorUpdater.set({ id: this.stagedBundleId });
+          return;
+        }
+
+        this.otaStatus.set('downloading');
+        const bundle = await CapacitorUpdater.download({
+          url: info.bundleUrl,
+          version: info.buildHash,
+        });
+        this.stagedBundleId = bundle.id;
+
+        if (this.activeTrip() && !forceImmediate) {
+          // Never interrupt a live active bus route — queue for background or end-of-trip!
+          await CapacitorUpdater.next({ id: bundle.id });
+          this.otaStatus.set('staged');
+          this.otaApplying = false;
+          return;
+        }
+
+        this.otaStatus.set('applying');
+        localStorage.setItem('kota_driver_build_hash', info.buildHash);
+        await CapacitorUpdater.set({ id: bundle.id });
+        return;
+      }
+
+      if (this.activeTrip() && !forceImmediate) {
+        this.otaStatus.set('staged');
+        this.otaApplying = false;
+        return;
+      }
+
+      this.otaStatus.set('applying');
+      localStorage.setItem('kota_driver_build_hash', info.buildHash);
+      if ('caches' in window) {
+        const names = await caches.keys();
+        await Promise.all(names.map((n) => caches.delete(n)));
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.set('_ota', info.buildHash);
+      setTimeout(() => window.location.replace(url.toString()), 500);
+    } catch {
+      this.otaApplying = false;
+      this.otaStatus.set('error');
+    }
   }
 
   private async detectGoogleMaps(): Promise<void> {
@@ -515,6 +660,9 @@ export class AppComponent implements OnDestroy {
       this.gMap = undefined;
       this.gMarker = undefined;
       this.toast.set('Trip completed. Ready for return route.');
+      if (this.otaStatus() === 'staged') {
+        setTimeout(() => void this.applyOtaUpdate(true), 700);
+      }
     });
   }
 

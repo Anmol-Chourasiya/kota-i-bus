@@ -167,13 +167,30 @@ async function run() {
     }).then((r) => r.json());
     assert.equal(otaList.success, true);
 
-    const otaCheck = await fetch(`${BASE}/api/ota/check?app=passenger&version=0.9.0`).then((r) => r.json());
+    const otaCheck = await fetch(`${BASE}/api/ota/check?app=passenger&version=1.0.0&buildHash=old-apk-hash`).then((r) => r.json());
     assert.equal(otaCheck.success, true);
     assert.equal(otaCheck.data.updateAvailable, true);
+    assert.equal(otaCheck.data.autoApply, true);
+    assert.ok(otaCheck.data.buildHash && otaCheck.data.buildHash !== 'initial-1.0.0', 'Expected auto-registered deterministic buildHash from manifest');
     assert.ok(otaCheck.data.bundleUrl, 'Expected packed OTA bundleUrl for Capacitor native updates');
 
+    // Matching current buildHash must report up-to-date (no infinite reload loops!)
+    const otaSame = await fetch(
+      `${BASE}/api/ota/check?app=passenger&version=1.0.0&buildHash=${encodeURIComponent(otaCheck.data.buildHash)}`
+    ).then((r) => r.json());
+    assert.equal(otaSame.data.updateAvailable, false, 'Matching buildHash must NOT trigger redundant update');
+
     const bundleRes = await fetch(otaCheck.data.bundleUrl);
-    assert.equal(bundleRes.status, 200, 'Expected OTA zip bundle to download with HTTP 200');
+    assert.equal(bundleRes.status, 200, 'Expected passenger OTA zip bundle to download with HTTP 200');
+    const zipBytes = Buffer.from(await bundleRes.arrayBuffer());
+    assert.ok(zipBytes.length > 50_000, 'Expected non-empty passenger OTA zip bundle');
+
+    const drvOta = await fetch(`${BASE}/api/ota/check?app=driver&version=1.0.0&buildHash=old-driver-hash`).then((r) => r.json());
+    assert.equal(drvOta.success, true);
+    assert.equal(drvOta.data.updateAvailable, true);
+    assert.equal(drvOta.data.autoApply, true);
+    const drvZip = await fetch(drvOta.data.bundleUrl);
+    assert.equal(drvZip.status, 200, 'Expected driver OTA zip bundle to download with HTTP 200');
 
     console.log('\n✅ ALL KOTA POC E2E CHECKS PASSED!');
     console.log('   - Launcher (/), Passenger App (/app/), Separate Driver App (/driver/), Admin Portal (/admin/): HTTP 200');
@@ -183,7 +200,7 @@ async function run() {
     console.log('   - Student Auth (OTP Request/Verify + Password Login + /api/auth/me): PASSED');
     console.log('   - Driver Trip Lifecycle (Login -> Start -> Step GPS -> Occupancy -> End): PASSED');
     console.log(`   - Admin Auth Guard (401 unauth -> Login -> Dashboard + ${admUsers.data.length} Registered User(s) + OTA): PASSED`);
-    console.log(`   - Live OTA Hot Update Check & Bundle ZIP (${otaCheck.data.latestVersion}): PASSED\n`);
+    console.log(`   - Zero-Touch Automatic OTA (Passenger ${otaCheck.data.buildHash} + Driver ${drvOta.data.buildHash}): PASSED\n`);
   } finally {
     srv.kill();
   }

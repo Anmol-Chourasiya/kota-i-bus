@@ -15,7 +15,12 @@
   },
   "plugins": {
     "CapacitorUpdater": {
-      "autoUpdate": false
+      "autoUpdate": false,
+      "statsUrl": "",
+      "autoDeletePrevious": true,
+      "autoDeleteFailed": true,
+      "resetWhenUpdate": true,
+      "appReadyTimeout": 15000
     }
   }
 }

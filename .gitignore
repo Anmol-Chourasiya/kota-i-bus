@@ -5,7 +5,7 @@ www/
 backend/data/*.sqlite
 backend/data/*.sqlite-wal
 backend/data/*.sqlite-shm
-backend/ota-bundles/*.zip
+backend/ota-bundles/
 **/android/app/build/
 **/android/.gradle/
 **/android/build/

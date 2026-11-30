@@ -55,6 +55,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build:android
+          node ../scripts/pack-ota.js --stamp-only
           npx cap sync android
           cd android
           sed -i 's/\r$//' gradlew
@@ -66,6 +67,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build:android
+          node ../scripts/pack-ota.js --stamp-only
           npx cap sync android
           cd android
           sed -i 's/\r$//' gradlew

@@ -5,7 +5,9 @@ const zlib = require('node:zlib');
 
 const ROOT = path.join(__dirname, '..');
 const BUNDLES_DIR = path.join(ROOT, 'backend', 'ota-bundles');
-if (!fs.existsSync(BUNDLES_DIR)) {
+const STAMP_ONLY = process.argv.includes('--stamp-only');
+
+if (!STAMP_ONLY && !fs.existsSync(BUNDLES_DIR)) {
   fs.mkdirSync(BUNDLES_DIR, { recursive: true });
 }
 
@@ -36,29 +38,52 @@ function collectFiles(dir, base = '') {
       results.push({ full, rel });
     }
   }
-  return results;
+  return results.sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
-function createZipFromDir(sourceDir, outZipPath) {
-  const files = collectFiles(sourceDir);
+/**
+ * Normalize index.html for Capacitor native WebView (served at https://localhost/)
+ * so relative JS/CSS chunks never 404 on deep Angular routes like /tabs/home or /track/:id.
+ */
+function normalizeNativeIndexHtml(rawBuf) {
+  const html = rawBuf.toString('utf8').replace(/<base\s+href="[^"]*"\s*\/?>/i, '<base href="/">');
+  return Buffer.from(html, 'utf8');
+}
+
+function computeContentHash(files) {
+  const hash = crypto.createHash('sha256');
+  for (const f of files) {
+    if (f.rel === 'version.json') continue;
+    let content = fs.readFileSync(f.full);
+    if (f.rel === 'index.html') {
+      content = normalizeNativeIndexHtml(content);
+    }
+    hash.update(f.rel);
+    hash.update('\0');
+    hash.update(content);
+  }
+  return hash.digest('hex').slice(0, 8);
+}
+
+function createZipFromEntries(entries, outZipPath) {
   const localParts = [];
   const centralParts = [];
   let offset = 0;
 
-  for (const f of files) {
-    const raw = fs.readFileSync(f.full);
+  for (const entry of entries) {
+    const raw = entry.buffer;
     const compressed = zlib.deflateRawSync(raw);
     const crc = crc32(raw);
-    const nameBuf = Buffer.from(f.rel, 'utf8');
+    const nameBuf = Buffer.from(entry.rel, 'utf8');
 
     // Local File Header (30 bytes + name)
     const localHeader = Buffer.alloc(30);
-    localHeader.writeUInt32LE(0x04034b50, 0); // signature
-    localHeader.writeUInt16LE(20, 4);         // version needed
-    localHeader.writeUInt16LE(0, 6);          // flags
-    localHeader.writeUInt16LE(8, 8);          // method: deflate
-    localHeader.writeUInt16LE(0, 10);         // time
-    localHeader.writeUInt16LE(0, 12);         // date
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0, 6);
+    localHeader.writeUInt16LE(8, 8);
+    localHeader.writeUInt16LE(0, 10);
+    localHeader.writeUInt16LE(0, 12);
     localHeader.writeUInt32LE(crc, 14);
     localHeader.writeUInt32LE(compressed.length, 18);
     localHeader.writeUInt32LE(raw.length, 22);
@@ -96,8 +121,8 @@ function createZipFromDir(sourceDir, outZipPath) {
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(0, 4);
   eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(files.length, 8);
-  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
   eocd.writeUInt32LE(centralBuf.length, 12);
   eocd.writeUInt32LE(offset, 16);
   eocd.writeUInt16LE(0, 20);
@@ -118,6 +143,13 @@ const APPS = [
   },
 ];
 
+const manifestPath = path.join(BUNDLES_DIR, 'manifest.json');
+const existingManifest = !STAMP_ONLY && fs.existsSync(manifestPath)
+  ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  : {};
+
+const commitRef = (process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || '').slice(0, 7);
+
 for (const app of APPS) {
   if (!fs.existsSync(app.distDir)) {
     console.warn(`[OTA] Skipping ${app.name}: build folder not found at ${app.distDir}`);
@@ -126,18 +158,61 @@ for (const app of APPS) {
 
   const pkg = JSON.parse(fs.readFileSync(app.pkgPath, 'utf8'));
   const version = pkg.version || '1.0.0';
-  const buildHash = `${version}-${crypto.randomBytes(3).toString('hex')}`;
-  const manifest = {
+  const files = collectFiles(app.distDir);
+  const shortHash = computeContentHash(files);
+  const buildHash = `${version}-${shortHash}`;
+  const builtAt = new Date().toISOString();
+
+  const versionDoc = {
     appName: app.name,
     version,
     buildHash,
-    builtAt: new Date().toISOString(),
+    builtAt,
+  };
+  const versionBuf = Buffer.from(JSON.stringify(versionDoc, null, 2), 'utf8');
+
+  // Always stamp version.json into distDir so both hosted web & native APKs know their exact buildHash!
+  fs.writeFileSync(path.join(app.distDir, 'version.json'), versionBuf);
+
+  if (STAMP_ONLY) {
+    console.log(`[OTA] Stamped ${app.name} version.json (${buildHash})`);
+    continue;
+  }
+
+  // Build native OTA ZIP with normalized <base href="/"> inside index.html (web distDir remains untouched!)
+  const zipEntries = [];
+  for (const f of files) {
+    if (f.rel === 'version.json') continue;
+    let buf = fs.readFileSync(f.full);
+    if (f.rel === 'index.html') {
+      buf = normalizeNativeIndexHtml(buf);
+    }
+    zipEntries.push({ rel: f.rel, buffer: buf });
+  }
+  zipEntries.push({ rel: 'version.json', buffer: versionBuf });
+
+  const bundleFile = `${app.name}-latest.zip`;
+  const zipDest = path.join(BUNDLES_DIR, bundleFile);
+  createZipFromEntries(zipEntries, zipDest);
+  const sizeBytes = fs.statSync(zipDest).size;
+  const sizeKb = Math.round(sizeBytes / 1024);
+
+  existingManifest[app.name] = {
+    appName: app.name,
+    version,
+    buildHash,
+    bundleFile,
+    sizeBytes,
+    builtAt,
+    releaseNotes: commitRef
+      ? `Automatic live update (build ${shortHash} • commit ${commitRef})`
+      : `Automatic live update (build ${shortHash})`,
   };
 
-  fs.writeFileSync(path.join(app.distDir, 'version.json'), JSON.stringify(manifest, null, 2));
+  console.log(`[OTA] Packed ${app.name} v${version} (${buildHash}) -> ${bundleFile} (${sizeKb} KB, native base-href=/)`);
+}
 
-  const zipDest = path.join(BUNDLES_DIR, `${app.name}-latest.zip`);
-  createZipFromDir(app.distDir, zipDest);
-  const sizeKb = Math.round(fs.statSync(zipDest).size / 1024);
-  console.log(`[OTA] Packed ${app.name} v${version} (${buildHash}) -> ${path.basename(zipDest)} (${sizeKb} KB)`);
+if (!STAMP_ONLY) {
+  fs.writeFileSync(manifestPath, JSON.stringify(existingManifest, null, 2));
+  console.log(`[OTA] Updated manifest -> ${path.relative(ROOT, manifestPath)}`);
 }

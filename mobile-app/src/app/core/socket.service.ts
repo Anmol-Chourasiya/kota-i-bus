@@ -70,6 +70,10 @@ export class SocketService {
     this.socket.emit('unsubscribe:trip', { tripId });
   }
 
+  onConnect(handler: () => void): void {
+    this.socket.on('connect', handler);
+  }
+
   onUpdateAvailable(handler: (info: any) => void): void {
     this.socket.on('app:update_available', handler);
   }

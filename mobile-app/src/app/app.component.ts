@@ -56,19 +56,27 @@ import { LiveUpdateService } from './core/live-update.service';
             </div>
             <div style="min-width:0;">
               <div class="ota-title">
-                Update v{{ upd.latestVersion }} Ready
+                @if (liveUpdate.status() === 'downloading') {
+                  Auto-updating to {{ upd.buildHash }}...
+                } @else if (liveUpdate.status() === 'applying') {
+                  Applying live update...
+                } @else {
+                  Live Update {{ upd.buildHash }} Ready
+                }
               </div>
               <div class="ota-notes">{{ upd.releaseNotes }}</div>
             </div>
           </div>
           <div class="ota-actions">
-            <button type="button" class="ota-btn" [disabled]="liveUpdate.applying()" (click)="liveUpdate.applyUpdate()">
-              {{ liveUpdate.applying() ? 'Updating...' : 'Update' }}
-            </button>
-            @if (!upd.mandatory) {
-              <button type="button" class="ota-close" (click)="liveUpdate.dismiss()" aria-label="Dismiss update notification">
-                <ion-icon name="close-outline" aria-hidden="true"></ion-icon>
+            @if (!liveUpdate.applying()) {
+              <button type="button" class="ota-btn" (click)="liveUpdate.applyUpdate()">
+                Retry
               </button>
+              @if (!upd.mandatory) {
+                <button type="button" class="ota-close" (click)="liveUpdate.dismiss()" aria-label="Dismiss update notification">
+                  <ion-icon name="close-outline" aria-hidden="true"></ion-icon>
+                </button>
+              }
             }
           </div>
         </div>

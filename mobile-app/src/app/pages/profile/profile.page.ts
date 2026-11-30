@@ -14,6 +14,7 @@ import {
 } from 'ionicons/icons';
 import { AuthService } from '../../core/auth.service';
 import { LangService } from '../../core/lang.service';
+import { LiveUpdateService } from '../../core/live-update.service';
 import { KotaBrandHeaderComponent } from '../../shared/kota-brand-header.component';
 
 type AuthMode = 'otp' | 'password' | 'signup';
@@ -216,6 +217,22 @@ type AuthMode = 'otp' | 'password' | 'signup';
             }
           </div>
         }
+
+        <div class="card" style="margin-top:12px; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px;">
+          <div style="min-width:0;">
+            <div style="font-size:12px; font-weight:800; color:var(--kb-ink);">Auto Live Updates (OTA)</div>
+            <div style="font-size:11px; color:var(--kb-muted); font-variant-numeric:tabular-nums;">
+              Build {{ liveUpdate.currentBuildHash() || liveUpdate.currentVersion }} • Instant sync active
+            </div>
+          </div>
+          <button
+            type="button"
+            (click)="checkUpdatesNow()"
+            style="min-height:44px; padding:0 12px; border-radius:10px; border:1px solid var(--kb-border); background:var(--kb-mint); color:var(--kb-brand); font-size:12px; font-weight:800; cursor:pointer; flex-shrink:0;"
+          >
+            Check Now
+          </button>
+        </div>
       </main>
 
       <ion-toast [isOpen]="toast() !== ''" [message]="toast()" [duration]="3000" (didDismiss)="toast.set('')"></ion-toast>
@@ -225,6 +242,7 @@ type AuthMode = 'otp' | 'password' | 'signup';
 export class ProfilePage implements OnInit {
   auth = inject(AuthService);
   lang = inject(LangService);
+  liveUpdate = inject(LiveUpdateService);
 
   mode = signal<AuthMode>('otp');
   otpSent = signal(false);
@@ -314,5 +332,10 @@ export class ProfilePage implements OnInit {
   logout(): void {
     this.auth.logout();
     this.toast.set('Signed out cleanly.');
+  }
+
+  async checkUpdatesNow(): Promise<void> {
+    const found = await this.liveUpdate.checkNow(true);
+    this.toast.set(found ? 'New build found — auto-updating now...' : 'App is already on the latest build.');
   }
 }
